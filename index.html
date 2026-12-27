@@ -834,12 +834,13 @@ function weapons(dt){
     for(const q of e.parts){ const y=e.g.position.y; if(q.s){ const k=Math.exp(-2.2*dt); q.v=[q.v[0]*k+.8*dt*2,q.v[1]*k+.6*dt,q.v[2]*k]; q.m.scale.setScalar(1.2+e.t*2.6); q.m.material.opacity=Math.max(0,.85*(1-e.t/3.2)); } else { q.v[1]-=G*dt; q.m.rotation.x+=dt*9; }
       q.m.position.x+=q.v[0]*dt; q.m.position.z+=q.v[2]*dt; q.m.position.y+=q.v[1]*dt; if(q.m.position.y+y<.06){ q.m.position.y=.06-y; q.v=[0,0,0]; } }
     if(e.t>3.2){ scene.remove(e.g); e.g.traverse(o=>{o.geometry&&!o.isSprite&&o.geometry.dispose();o.material?.dispose();}); booms.splice(i,1); } }
+  hung.forEach((g,i)=>g.visible=i<drone.bombs);
+  // метка, куда упадёт граната: только у того, кто ведёт дрон
+  const P=S.aim&&play!=='inf'&&drone.bombs>0&&!drone.touch&&!drone.crashed?predict(drone,boxes,drone.wind):null; ring.visible=!!P; if(P) ring.position.set(P.p[0],P.p[1]+.06,P.p[2]);
   if(play!=='free') return;
   // пополнение на площадке
   if(drone.c.drop&&drone.touch&&!drone.crashed&&Math.hypot(drone.p[0],drone.p[2])<1.8&&drone.bombs<drone.c.drop){ if((reT+=dt)>.6){ reT=0; drone.bombs++; drone.setMass(); drone.soc=1; say(`Гранаты: ${drone.bombs}`); } } else reT=0;
   if(hitT>0&&(hitT-=dt)<=0) $('hit').textContent='';
-  hung.forEach((g,i)=>g.visible=i<drone.bombs);
-  const P=S.aim&&drone.bombs>0&&!drone.touch&&!drone.crashed?predict(drone,boxes,drone.wind):null; ring.visible=!!P; if(P) ring.position.set(P.p[0],P.p[1]+.06,P.p[2]);
 }
 const UPV=new THREE.Vector3(0,1,0);
 
@@ -1046,7 +1047,7 @@ function handle(e){ // события боя: звук, вспышки, надп
   if(e.t==='down') say(inf?(e.by<0?'Дрон упал сам':(e.by===me?'Ты сбил дрон':who(e.by)+' сбил дрон')):(e.by<0?'Дрон упал':'Сбит: '+who(e.by).toLowerCase()));
   if(e.t==='ouch'&&inf&&e.i===me) hurtA=Math.min(1,.3+e.dmg/60);
   if(e.t==='dead'){ const o=men[e.i]; o.dead={v:e.v,w:[Math.random()*12-6,Math.random()*8-4,Math.random()*12-6]}; if(inf&&e.i===me){ say('Тебя убили'); diedT=1.6; } else say((inf?'Погиб: ':'Минус боец: ')+who(e.i).toLowerCase()); }
-  if(e.t==='spawn'){ buildModel(); ms.x=ms.y=acc.r=acc.p=0; realGas=drone.mh**(2/drone.c.gx); if(!inf) say('Дрон: '+NAMES[e.type]); }
+  if(e.t==='spawn'){ buildModel(); ms.x=ms.y=acc.r=acc.p=0; realGas=drone.mh**(2/drone.c.gx); if(!inf) say('Дрон: '+NAMES[e.type]+(e.type==='bomber'?'. X: камера вниз, F: сброс':'')); }
   if(e.t==='over') overT=2.6; }
 function battleTick(dt){
   const K=(a,b)=>(keys[a]?1:0)-(keys[b]?1:0), I={drone:null,inf:{}};
