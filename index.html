@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>FPV-полигон</title>
+<meta name="claude:search" content="Браузерный симулятор FPV-дрона от первого лица. Можно создать комнату и играть с друзьями по ссылке с голосовой связью. Есть бой пехоты в траншее против дрона, можно играть за любую сторону против компьютера. В свободном полёте игрок летает над пустым полигоном с кубами, башнями и воротами на одном из трёх дронов, один из них сбрасывает гранаты по мишеням. Есть режим со стабилизацией и акро с честной физикой: инерция, срыв потока, ветер, просадка батареи. Управление мышью и клавиатурой, геймпадом или пультом. FPV drone flight simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Golos+Text:wght@400;600&family=JetBrains+Mono:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#10243c;--sky:#2f7fd0;--wheat:#ffd23f;--paper:#fffdf5;--red:#e0402f}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#8fc3ee;color:var(--ink);font:16px/1.5 "Golos Text",system-ui,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+/* надписи поверх видео */
+#osd{position:fixed;inset:0;pointer-events:none;color:#fff;font:600 18px/1.35 "JetBrains Mono",monospace;text-shadow:0 0 3px #000,0 1px 2px #000}
+#osd>div{position:absolute}
+#tl{left:24px;top:18px}#tr{right:24px;top:18px;text-align:right}
+#spd{left:24px;top:46%;font-size:26px}#alt{right:24px;top:46%;font-size:26px;text-align:right}
+#osd small{font-size:13px;display:block}
+#warn{left:0;right:0;top:27%;text-align:center;font-size:24px}
+#tip{left:50%;top:18px;transform:translateX(-50%);width:min(520px,calc(100% - 300px));background:#10243ce0;border-radius:10px;padding:10px 16px;font:400 16px/1.45 "Golos Text",sans-serif;text-align:center;text-shadow:none}
+#sticks{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:230px;height:104px}
+#cross{left:50%;top:50%;width:26px;height:26px;margin:-13px;background:linear-gradient(#fff,#fff) center/26px 2px no-repeat,linear-gradient(#fff,#fff) center/2px 10px no-repeat;opacity:.85}
+/* меню */
+#menu{position:fixed;inset:0;overflow:auto;display:flex;padding:24px}
+#card{margin:auto auto auto 0;width:min(560px,100%);background:var(--paper);border-radius:18px;padding:26px 28px}
+h1{font:400 clamp(30px,5vw,44px)/1.05 "Dela Gothic One",sans-serif;margin:0 0 8px}
+p{margin:0 0 14px}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:12px;padding:10px 14px;cursor:pointer;background:#e9e5d3}
+.modes button{text-align:left;padding:14px 16px;background:var(--wheat)}
+.modes button+button{background:var(--ink);color:#fff}
+.modes b{display:block;font:400 20px/1.2 "Dela Gothic One",sans-serif;margin-bottom:4px}
+button:hover{filter:brightness(1.07)}
+:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+.keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0 0 16px;align-items:baseline}
+.keys dt{font:600 14px "JetBrains Mono",monospace}.keys dd{margin:0}
+details{border-top:2px solid #e9e5d3;padding:10px 0}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+details li{margin-bottom:8px}ul{padding-left:20px;margin:8px 0}
+label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;min-height:44px}
+select{min-height:44px;border:2px solid #cfc9b2;border-radius:10px;background:#fff;padding:0 10px}
+input[type=range]{accent-color:var(--sky);width:100%}input[type=checkbox]{width:22px;height:22px;accent-color:var(--sky)}
+#padbox{padding-top:8px}
+@media(max-width:700px){#tip{top:90px;width:calc(100% - 32px)}#menu{padding:12px}#card{padding:20px}}
+.craft b{font-weight:600}
+#hit{left:0;right:0;top:34%;text-align:center;font-size:20px}
+h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
+.modes{margin:10px 0}.free button{background:#e9e5d3!important;color:var(--ink)!important}
+#resume{width:100%;background:var(--sky);color:#fff;font-weight:600}
+#bt{left:24px;top:84px;font-size:15px;line-height:1.5}#bt b{color:#ffd23f}#bt s{opacity:.55}
+#ret{left:50%;top:50%;border:2px solid #fffd;border-radius:50%;transform:translate(-50%,-50%)}#ret.on{border-color:#ff4d3d;background:#ff4d3d30}
+#hear{left:50%;top:50%;width:0;height:0}#hear::before{content:"";position:absolute;left:-13px;top:-150px;border:13px solid transparent;border-bottom:22px solid #ff5a45}
+#mk{font-size:14px;transform:translate(-50%,-50%)}#hurt{inset:0;box-shadow:inset 0 0 160px 40px #d0200c;opacity:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.row input{flex:1 1 180px;min-height:44px;border:2px solid #cfc9b2;border-radius:12px;padding:0 12px;background:#fff}
+.main{background:var(--sky);color:#fff;font-weight:600}#netmsg:empty,#micmsg:empty{display:none}#netmsg,#micmsg{color:#a3261a;margin:6px 0}
+#lobby>button{width:100%;margin-top:8px}#roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}.sel{background:var(--wheat)!important}button:disabled{opacity:.4;cursor:default}
+.pl{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;border-radius:10px;border-left:6px solid transparent;overflow-wrap:anywhere}.pl:nth-child(odd){background:#f1edde}.talk{border-left-color:#e0402f}
+#vox{right:24px;bottom:20px;text-align:right;font-size:14px;white-space:pre}
+#hm{left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);width:34px;height:34px;opacity:0;background:linear-gradient(#fff,#fff) center/34px 3px no-repeat,linear-gradient(#fff,#fff) center/3px 34px no-repeat}
+</style></head><body>
+<canvas id="view"></canvas>
+<div id="osd" hidden>
+  <div id="tl"></div><div id="tr"></div><div id="spd"></div><div id="alt"></div>
+  <div id="warn"></div><div id="hit"></div><div id="tip" hidden></div><div id="cross"></div><div id="hurt"></div><div id="bt"></div><div id="ret" hidden></div><div id="hear" hidden></div><div id="hm"></div><div id="mk" hidden></div><div id="vox"></div><canvas id="sticks" width="460" height="208"></canvas>
+</div>
+<div id="menu"><div id="card">
+  <h1 id="ttl">FPV-полигон</h1>
+  <p id="lead">Пехота в траншее против дрона. Остальными управляет компьютер.</p>
+  <button id="resume" hidden>Продолжить</button>
+  <div id="lobby" hidden>
+    <div class="row"><input id="roomlink" readonly aria-label="Ссылка на комнату"><button id="copy">Скопировать</button></div>
+    <div id="plist"></div>
+    <h2>Твоя роль</h2>
+    <div id="roles"></div>
+    <button id="micbtn">Включить микрофон</button><p id="micmsg"></p>
+    <button id="hoststart" class="main">Начать бой</button><p id="waithost" hidden></p>
+    <button id="leave">Выйти из комнаты</button>
+  </div>
+  <div id="solo">
+  <h2>По сети</h2>
+  <p id="netlead"></p>
+  <div class="row"><input id="nick" maxlength="16" placeholder="Твоё имя" aria-label="Твоё имя"><button id="jn-room" class="main" hidden>Зайти в комнату</button><button id="mk-room" class="main">Создать комнату</button></div>
+  <p id="netmsg" role="status"></p>
+  <h2>Бой с компьютером</h2>
+  <div class="modes">
+    <button id="goInf"><b>За пехоту</b>Четыре бойца, у каждого своё оружие. Переключайся в любой момент.</button>
+    <button id="goDrone"><b>За дрон</b>Десять дронов, чтобы выбить всех четверых.</button>
+  </div>
+  <label>Начать бойцом<select id="s-role"><option value="0">Дробовик</option><option value="1">Сеткомёт</option><option value="2">Пулемёт</option><option value="3">РЭБ</option></select></label>
+  <label>Противник<select id="s-diff"><option value="easy">Слабый</option><option value="normal">Обычный</option><option value="hard">Злой</option></select></label>
+  <h2>Свободный полёт</h2>
+  <div class="modes free">
+    <button id="goEasy"><b>Стабилизация</b>Дрон сам держит высоту.</button>
+    <button id="goAcro"><b>Акро</b>Полный контроль.</button>
+  </div>
+  <label>Дрон<select id="s-craft"><option value="racer">Лёгкий, 5 дюймов</option><option value="heavy">Тяжёлый с грузом</option><option value="bomber">Со сбросом, 4 гранаты</option></select></label>
+  </div>
+  <details><summary>Клавиши пехоты</summary><dl class="keys">
+    <dt>WASD, Shift</dt><dd>идти, бежать</dd>
+    <dt>Мышь</dt><dd>левая стреляет, правая приближает</dd>
+    <dt>C</dt><dd>пригнуться, взрыв наверху почти не заденет</dd>
+    <dt>R</dt><dd>перезарядить</dd>
+    <dt>1, 2, 3, 4</dt><dd>стать другим бойцом (в игре с компьютером)</dd>
+    <dt>T</dt><dd>выключить или включить микрофон</dd>
+    <dt>M, Esc</dt><dd>звук, пауза</dd>
+  </dl></details>
+  <details><summary>Клавиши дрона</summary><dl class="keys">
+    <dt>Мышь</dt><dd>наклон: от себя вперёд, вбок крен</dd>
+    <dt>W / S</dt><dd>газ больше / меньше</dd>
+    <dt>A / D</dt><dd>поворот носа влево / вправо</dd>
+    <dt>F</dt><dd>сбросить гранату, а в бою ещё и подорвать дрон</dd>
+    <dt>1, 2, 3</dt><dd>выбрать дрон (в бою следующий)</dd>
+    <dt>V</dt><dd>стабилизация или акро</dd>
+    <dt>X, C</dt><dd>камера вниз, вид со стороны</dd>
+    <dt>Q / E</dt><dd>угол камеры ниже / выше</dd>
+    <dt>R</dt><dd>на старт (в свободном полёте)</dd>
+    <dt>Стрелки</dt><dd>наклон, если нет мыши</dd>
+  </dl></details>
+  <details><summary>Как этим летать</summary><ul>
+    <li>Винты тянут только вверх относительно дрона. Чтобы лететь вперёд, надо наклонить нос вниз, и часть тяги потянет вперёд.</li>
+    <li>Тормозов нет. Чтобы остановиться, наклоняй дрон назад, причём заранее.</li>
+    <li>При наклоне на подъём остаётся меньше тяги, поэтому добавляй газ.</li>
+    <li>Поворот: накрени дрон в нужную сторону и одновременно доверни нос (A / D). Одним поворотом носа траекторию не изменить, он полетит боком.</li>
+    <li>В акро мышь крутит дрон, а не задаёт наклон. Остановил мышь — дрон так и остался наклонённым. Выравнивать надо самому.</li>
+    <li>Не падай ровно вниз: дрон попадёт в свой же поток воздуха, его затрясёт и он потеряет тягу. Снижайся с движением вперёд.</li>
+    <li>Граната летит вперёд с той же скоростью, что и дрон, поэтому на ходу сбрасывай заранее. Гранаты пополняются на стартовой площадке.</li>
+    <li>Камера задрана вверх, чтобы на скорости смотреть вперёд, а не в землю. Быстрее летишь — ставь угол больше.</li>
+  </ul></details>
+  <details><summary>Настройки</summary>
+    <label>Газ в акро<select id="s-gas"><option value="assist">Отпустил — держит вес</option><option value="real">Как на пульте: где оставил, там и стоит</option></select></label>
+    <label>Угол камеры<input id="s-cam" type="range" min="0" max="50" step="5"></label>
+    <label>Чувствительность мыши<input id="s-sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+    <label>Ветер<select id="s-wind"><option value="0">Нет</option><option value="2">Слабый</option><option value="6">Сильный</option></select></label>
+    <label>Мышь от себя — нос вверх<input id="s-inv" type="checkbox"></label>
+    <label>Метка, куда упадёт граната<input id="s-aim" type="checkbox"></label>
+    <label>Помехи на видео<input id="s-noise" type="checkbox"></label>
+    <label>Подсказки в полёте<input id="s-tips" type="checkbox"></label>
+    <label>Громкость голоса<input id="s-voice" type="range" min="0" max="2" step="0.1"></label>
+    <label>Громкость<input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
+    <div id="padbox"><p id="padinfo">Геймпад или пульт: подключи по USB и пошевели стиком.</p><button id="padset" hidden>Настроить стики</button></div>
+  </details>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script id="physics">
+// ===== ФИЗИКА. Ничего не знает про картинку, все величины в метрах, кг, секундах. =====
+// Оси дрона: X вправо, Y вверх (туда тянут винты), -Z вперёд.
+const RHO = 1.225, G = 9.81, RAD = Math.PI / 180;
+const CRAFTS = {
+  // m масса, T тяга всех винтов, a плечо, kq реактивный момент, I инерция, tau разгон мотора,
+  // R радиус винта, cd лобовое сопротивление по осям, lin торможение винтами, vp скорость, на которой винт перестаёт тянуть
+  // Тяга и обороты: стендовые замеры моторов 2306 1950KV (винт 5.1", 6S) и 3115 900KV (винт 10x4.5), минус ~12% на раму.
+  // lin: торможение винтами по Faessler и др. 2018 и продувкам Bebop; gx: насколько тяга растёт быстрее газа; drop: сколько гранат, mg: масса одной
+  racer:  {m:.72, T:58,  a:.08, kq:.016, I:[.0031,.0055,.0031], tau:.033, R:.0648, cd:[.011,.016,.011], lin:.20, vp:70, gx:1.27, maxRate:670, life:430, drop:0, mg:0},
+  heavy:  {m:4.5, T:160, a:.15, kq:.018, I:[.026,.037,.026], tau:.06, R:.127, cd:[.035,.05,.035], lin:1.0, vp:37, gx:1.5, maxRate:360, life:420, drop:0, mg:0},
+  bomber: {m:2.9, T:160, a:.15, kq:.018, I:[.022,.035,.022], tau:.06, R:.127, cd:[.032,.05,.032], lin:.9, vp:37, gx:1.5, maxRate:360, life:600, drop:4, mg:.35}
+};
+const clamp = (x,a,b) => x < a ? a : x > b ? b : x;
+const sstep = (a,b,x) => { x = clamp((x-a)/(b-a),0,1); return x*x*(3-2*x); };
+// поворот вектора кватернионом; s=-1 даёт обратный поворот
+function rot(q, v, s = 1) {
+  const x=q[0]*s, y=q[1]*s, z=q[2]*s, w=q[3];
+  const tx=2*(y*v[2]-z*v[1]), ty=2*(z*v[0]-x*v[2]), tz=2*(x*v[1]-y*v[0]);
+  return [v[0]+w*tx+y*tz-z*ty, v[1]+w*ty+z*tx-x*tz, v[2]+w*tz+x*ty-y*tx];
+}
+const qmul = (a,b) => [
+  a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
+  a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+  a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],
+  a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
+// Кривая Actual Rates из Betaflight: мягко у центра, резко у края. Результат в град/с.
+function actualRate(x, center, max, expo) {
+  const a = Math.abs(x), e = a*(a**5*expo + a*(1-expo));
+  return x*center + Math.sign(x)*Math.max(0, max-center)*e;
+}
+
+class Drone {
+  constructor(type) { this.setCraft(type); this.reset(); }
+  setCraft(type) {
+    this.p0 = undefined;
+    const c = this.c = {...CRAFTS[type]}, a = c.a;
+    this.type = type; this.m0 = c.m; this.bombs = c.drop;
+    // передний правый, задний правый, задний левый, передний левый; соседние винты крутятся навстречу, как в Betaflight по умолчанию
+    this.arms = [[a,-a,-1],[a,a,1],[-a,a,-1],[-a,-a,1]];
+    this.area = 4*Math.PI*c.R*c.R;
+    this.setMass();
+    this.k = 2700*c.m; this.damp = 1.2*Math.sqrt(this.k*c.m/4);
+    this.pts = [];
+    for (const [x,z] of this.arms) this.pts.push([x,-.04,z,0],[x,.04,z,1]);
+  }
+  setMass() { // после сброса дрон легче, поэтому подпрыгивает
+    const c = this.c; c.m = this.m0 + this.bombs*c.mg;
+    this.vh = Math.sqrt(c.m*G/(2*RHO*this.area)); // скорость потока под винтами при висении
+    this.mh = Math.sqrt(c.m*G/c.T);               // обороты висения
+    this.p0 ??= this.mh**3;                       // мощность висения с полным грузом
+  }
+  reset() {
+    this.bombs = this.c.drop; this.setMass();
+    this.p=[0,.05,0]; this.v=[0,0,0]; this.q=[0,0,0,1]; this.w=[0,0,0];
+    this.mot=[.1,.1,.1,.1]; this.nz=[0,0,0,0]; this.int=[0,0,0]; this.dw=[0,0,0];
+    this.vyInt=0; this.soc=1; this.volt=25.2; this.wash=0; this.crashed=false; this.touch=false; this.wind=[0,0,0]; this.gust=[0,0,0]; this.load=0;
+  }
+  // T: желаемая тяга (Н), sp: желаемая скорость вращения [x,y,z] рад/с
+  step(dt, T, sp, env) {
+    const c = this.c, w = this.w, ctl = [0,0,0];
+    // --- полётный контроллер: сравнивает желаемое вращение с гироскопом ---
+    const kp = .66/c.tau;
+    for (let i=0;i<3;i++) {
+      const e = sp[i]-w[i], ky = i===1 ? .6 : 1;
+      this.int[i] = this.touch ? 0 : clamp(this.int[i]+e*dt*(Math.abs(e)<1.5?30:0), -15, 15);
+      ctl[i] = c.I[i]*(kp*ky*e + this.int[i] - .3*this.dw[i] + (.4 + (i===1 ? 0 : c.T*this.mh*c.a*c.a/(c.vp*c.I[i])))*sp[i]); // последнее слагаемое: поправка на сопротивление винтов вращению
+    }
+    // --- раскладка на четыре мотора ---
+    const Tm = c.T/4, mix = this.arms.map(([x,z,s]) => {
+      const yaw = clamp(s*ctl[1]/(4*c.kq)/Tm, -.25, .25);
+      return (-z*ctl[0] + x*ctl[2])/(4*c.a*c.a)/Tm + yaw;
+    });
+    let lo = Math.min(...mix), hi = Math.max(...mix);
+    if (hi-lo > 1) { const k = 1/(hi-lo); for (let i=0;i<4;i++) mix[i]*=k; lo*=k; hi*=k; }
+    const base = clamp(T/c.T, -lo, 1-hi);
+    // --- батарея: под нагрузкой напряжение проседает, тяга падает ---
+    this.load = this.mot.reduce((s,m)=>s+m**3,0)/4;
+    this.soc = Math.max(0, this.soc - this.load/this.p0*dt/c.life);
+    const open = 21 + 4.2*this.soc - (this.soc<.08 ? (.08-this.soc)*25 : 0);
+    this.volt += (open - 2.2*this.load - this.volt)*dt*8;
+    const pow = this.crashed || this.soc<=0 ? 0 : (this.volt/25.2)**2;
+    // --- воздух относительно дрона ---
+    const va = rot(this.q, [this.v[0]-this.wind[0]-this.gust[0], this.v[1]-this.wind[1]-this.gust[1], this.v[2]-this.wind[2]-this.gust[2]], -1);
+    const lat = Math.hypot(va[0],va[2]), up = rot(this.q,[0,1,0]);
+    // падение в собственный поток: начинается примерно с 0.4 скорости потока, проходит при движении вбок
+    const d = -va[1]/this.vh;
+    this.wash = sstep(.4,1.1,d)*(1-sstep(1.7,2.4,d))*(1-sstep(.5,1.6,lat/this.vh));
+    // воздушная подушка у земли
+    const h = Math.max(this.p[1], c.R*.6), ge = up[1]>.5 && this.p[1]<6*c.R ? Math.min(1.25, 1/(1-(c.R*1.4/(4*h))**2)) : 1;
+    let F = 0; const tq = [0,0,0];
+    for (let i=0;i<4;i++) {
+      const [x,z,s] = this.arms[i];
+      const cmd = this.crashed || this.cut ? 0 : Math.max(.12, Math.sqrt(clamp(base+mix[i],0,1)));
+      const old = this.mot[i];
+      this.mot[i] += (cmd-old)*dt/(cmd>old ? c.tau : c.tau*1.3);
+      this.nz[i] += (-this.nz[i]*12*dt) + (Math.random()-.5)*Math.sqrt(dt)*16;
+      const m = this.mot[i], ax = va[1] + w[2]*x - w[0]*z;
+      // чем быстрее воздух уже идёт сквозь винт, тем меньше винт может добавить
+      let f = Tm*pow*(m*m - m*ax/c.vp)*ge*(1 + .06*sstep(2,12,lat));
+      f = clamp(f*(1 - this.wash*(.22 + .12*this.nz[i])), 0, Tm*1.35);
+      F += f; tq[0] -= z*f; tq[2] += x*f; tq[1] += s*c.kq*f;
+    }
+    // --- силы ---
+    const sp2 = Math.hypot(...va), fb = [0,F,0];
+    for (let i=0;i<3;i++) fb[i] -= .5*RHO*c.cd[i]*sp2*va[i];
+    const spin = (this.mot[0]+this.mot[1]+this.mot[2]+this.mot[3])/4/this.mh; // винты тормозят тем сильнее, чем быстрее крутятся
+    fb[0] -= c.lin*spin*va[0]; fb[2] -= c.lin*spin*va[2];
+    const f = rot(this.q, fb); f[1] -= c.m*G;
+    // --- касания: восемь точек корпуса, упругая земля и кубы ---
+    this.touch = false; let hit = 0;
+    const near = [];
+    for (const b of env.boxes) if (this.p[0]>b.min[0]-.5&&this.p[0]<b.max[0]+.5&&this.p[1]<b.max[1]+.5&&this.p[1]>b.min[1]-.5&&this.p[2]>b.min[2]-.5&&this.p[2]<b.max[2]+.5) near.push(b);
+    if (near.length || this.p[1]<.5) for (const pt of this.pts) {
+      const r = rot(this.q, pt), P = [this.p[0]+r[0],this.p[1]+r[1],this.p[2]+r[2]];
+      const cs = [];
+      const gy = groundAt(P[0],P[2]);
+      if (P[1]<gy) { // земля или стенка траншеи: выталкиваем туда, куда ближе
+        let n=[0,1,0,gy-P[1]];
+        if (gy===0) for (const q of TRENCH.rects) { const dx=clamp(P[0],q[0],q[2])-P[0], dz=clamp(P[2],q[1],q[3])-P[2], l=Math.hypot(dx,dz); if (l<n[3]&&l>1e-6) n=[dx/l,0,dz/l,l]; }
+        cs.push(n);
+      }
+      for (const b of near) {
+        let best = 1e9, n = null;
+        for (let i=0;i<3;i++) {
+          const A = P[i]-b.min[i], B = b.max[i]-P[i];
+          if (A<0||B<0) { n=null; best=-1; break; }
+          if (A<best) { best=A; n=[0,0,0]; n[i]=-1; }
+          if (B<best) { best=B; n=[0,0,0]; n[i]=1; }
+        }
+        if (n) cs.push([...n,best]);
+      }
+      if (!cs.length) continue;
+      this.touch = true;
+      const ww = rot(this.q, w);
+      const vp = [this.v[0]+ww[1]*r[2]-ww[2]*r[1], this.v[1]+ww[2]*r[0]-ww[0]*r[2], this.v[2]+ww[0]*r[1]-ww[1]*r[0]];
+      for (const [nx,ny,nz,pen] of cs) {
+        const vn = vp[0]*nx+vp[1]*ny+vp[2]*nz;
+        hit = Math.max(hit, -vn*(pt[3]?1.7:1));
+        const N = Math.max(0, this.k*Math.min(pen,.05) - this.damp*vn);
+        const t = [vp[0]-vn*nx, vp[1]-vn*ny, vp[2]-vn*nz], vt = Math.hypot(...t);
+        const fr = vt>1e-6 ? Math.min(.6*N, this.damp*vt)/vt : 0;
+        const fc = [N*nx-fr*t[0], N*ny-fr*t[1], N*nz-fr*t[2]];
+        for (let i=0;i<3;i++) f[i]+=fc[i];
+        const tb = rot(this.q, [r[1]*fc[2]-r[2]*fc[1], r[2]*fc[0]-r[0]*fc[2], r[0]*fc[1]-r[1]*fc[0]], -1);
+        for (let i=0;i<3;i++) tq[i]+=tb[i];
+      }
+    }
+    if (hit > 7) this.crashed = true;
+    // --- движение ---
+    for (let i=0;i<3;i++) { this.v[i]+=f[i]/c.m*dt; this.p[i]+=this.v[i]*dt; }
+    const I=c.I, gy=[w[1]*w[2]*(I[2]-I[1]), w[2]*w[0]*(I[0]-I[2]), w[0]*w[1]*(I[1]-I[0])];
+    for (let i=0;i<3;i++) {
+      const acc = (tq[i]-gy[i])/I[i] - w[i]*.4;
+      w[i] = clamp(w[i]+acc*dt, -40, 40);
+      this.dw[i] += (acc-this.dw[i])*Math.min(1,dt*400);
+    }
+    const n = qmul(this.q, [w[0]*dt/2, w[1]*dt/2, w[2]*dt/2, 1]), l = Math.hypot(...n);
+    this.q = n.map(x=>x/l);
+    // порывы ветра
+    for (let i=0;i<3;i++) this.gust[i] += -this.gust[i]*.7*dt + (Math.random()-.5)*Math.sqrt(dt)*(env.wind||0)*(i===1?.5:1.3);
+  }
+}
+
+// ===== ГРАНАТА: падает со скоростью дрона, её тормозит воздух и сносит ветер =====
+const BOMB = {m:.35, cda:.00095};
+function dropBomb(d) {
+  if (!d.bombs || d.crashed) return null;
+  const r = rot(d.q, [0,-.09,0]), w = rot(d.q, d.w);
+  d.bombs--; d.setMass();
+  return {p:[d.p[0]+r[0], d.p[1]+r[1], d.p[2]+r[2]], t:0,
+    v:[d.v[0]+w[1]*r[2]-w[2]*r[1], d.v[1]+w[2]*r[0]-w[0]*r[2], d.v[2]+w[0]*r[1]-w[1]*r[0]]};
+}
+// возвращает true, когда граната во что-то попала
+function stepBomb(b, dt, boxes, wind) {
+  const a = [b.v[0]-wind[0], b.v[1]-wind[1], b.v[2]-wind[2]], k = .5*RHO*BOMB.cda*Math.hypot(...a)/BOMB.m;
+  for (let i=0;i<3;i++) { const acc = -k*a[i] - (i===1?G:0); b.p[i] += b.v[i]*dt + acc*dt*dt/2; b.v[i] += acc*dt; }
+  b.t += dt;
+  { const gy=groundAt(b.p[0],b.p[2]); if (b.p[1]<=gy) { b.p[1]=gy; return true; } }
+  for (const o of boxes) if (b.p[0]>o.min[0]&&b.p[0]<o.max[0]&&b.p[1]>o.min[1]&&b.p[1]<o.max[1]&&b.p[2]>o.min[2]&&b.p[2]<o.max[2]) return true;
+  return false;
+}
+// куда упадёт граната, если сбросить прямо сейчас
+function predict(d, boxes, wind) {
+  const b = {p:[d.p[0],d.p[1]-.09,d.p[2]], v:[...d.v], t:0};
+  for (let i=0;i<600;i++) if (stepBomb(b,.02,boxes,wind)) return b;
+  return null;
+}
+
+// ===== ПИЛОТ: превращает положение стиков в тягу и вращение =====
+// st: roll, pitch, yaw от -1 до 1 (вправо, вперёд, вправо); gas от -1 до 1; mouse: добавочное вращение рад/с
+function pilot(d, dt, mode, gasMode, st) {
+  const c = d.c, W = c.m*G, up = rot(d.q,[0,1,0]), fwd = rot(d.q,[0,0,-1]);
+  if (mode === 'easy') {
+    // стабилизация: стик задаёт угол наклона, газ задаёт скорость подъёма
+    const sink = clamp((st.gas*(st.gas>0?8:5) - d.v[1] - 1.2)/4, 0, .6); // не хватает тяги: наклоняемся меньше
+    const maxA = Math.min(55, 14*c.T/W)*(1-sink)*RAD, pit = st.pitch*maxA, rol = st.roll*maxA;
+    const yaw = Math.atan2(-fwd[0],-fwd[2]);
+    const cy=Math.cos(yaw/2),sy=Math.sin(yaw/2);
+    const qd = qmul(qmul([0,sy,0,cy],[Math.sin(-pit/2),0,0,Math.cos(pit/2)]),[0,0,Math.sin(-rol/2),Math.cos(rol/2)]);
+    const e = qmul([-d.q[0],-d.q[1],-d.q[2],d.q[3]], qd), s = e[3]<0?-1:1;
+    const vf = -(d.v[0]*Math.sin(yaw)+d.v[2]*Math.cos(yaw));
+    // нос сам доворачивает в вираж
+    const yr = -st.yaw*150*RAD - (vf>1 ? G*Math.tan(rol)/Math.cos(pit)/Math.max(vf,7)*Math.min(1,vf/5) : 0);
+    const yb = rot(d.q,[0,yr,0],-1), kA = Math.min(7,.27/c.tau);
+    const sp = [0,1,2].map(i => clamp(2*s*e[i]*kA, -6, 6) + yb[i]);
+    const err = st.gas*(st.gas>0?8:5) - d.v[1];
+    d.vyInt = d.touch ? 0 : clamp(d.vyInt+(Math.abs(err)<3 ? err*4 : 0)*dt - d.vyInt*.2*dt,-6,14);
+    const land = d.touch && st.gas<=.05;
+    return [land ? 0 : clamp(c.m*(G+5*err+d.vyInt)/Math.max(up[1],.4), 0, c.T), sp];
+  }
+  const mx = c.maxRate, ce = 70; // стандартные настройки Betaflight: 70 у центра, 670 на краю, без экспоненты
+  const sp = [
+    -actualRate(st.pitch,ce,mx,0)*RAD - (st.mPitch||0),
+    -actualRate(st.yaw,ce,mx,0)*RAD,
+    -actualRate(st.roll,ce,mx,0)*RAD - (st.mRoll||0)];
+  let T;
+  if (gasMode === 'real') T = c.T*((st.gas+1)/2)**c.gx;
+  else {
+    const hover = d.touch && st.gas<=.05 ? 0 : W/clamp(up[1],.6,1);
+    T = st.gas<0 ? hover*(1+st.gas) : hover+(c.T-hover)*st.gas**1.6;
+  }
+  return [T, sp];
+}
+</script>
+
+<script id="game">
+// ===== БОЙ. Не знает ни про экран, ни про клавиатуру: на вход нажатия игроков, на выход снимок и события. =====
+// Поэтому тот же код можно запустить на сервере: игроки шлют inputs, сервер вызывает step() и рассылает snapshot().
+// --- траншея: прямоугольники [x0,z0,x1,z1], глубина одинаковая ---
+const TRENCH = {depth:1.5, rects:[
+  [-30,79,-18,81],[-20,74,-18,81],[-20,74,-6,76],[-8,74,-6,83],[-8,81,8,83],[6,74,8,83],[6,74,20,76],[18,74,20,81],[18,79,30,81],
+  [-1,81,1,96],[-13,94,13,96],[-14,92,-9,98],[9,92,14,98]],
+  // перекрытия из брёвен: [x0,z0,x1,z1]; под большими лечатся
+  roofs:[[-15,91,-8,99],[8,91,15,99],[-15,73.4,-11,76.6],[11,73.4,15,76.6],[-1.8,80.4,1.8,83.6]],
+  center:[0,82]};
+const inTrench = (x,z,r=0) => { for (const q of TRENCH.rects) if (x-r>=q[0]&&x+r<=q[2]&&z-r>=q[1]&&z+r<=q[3]) return true; return false; };
+const canStand = (x,z) => inTrench(x-.3,z-.3)&&inTrench(x+.3,z-.3)&&inTrench(x-.3,z+.3)&&inTrench(x+.3,z+.3);
+const groundAt = (x,z) => x>-31&&x<31&&z>73&&z<99&&inTrench(x,z) ? -TRENCH.depth : 0;
+const roofed = (x,z) => TRENCH.roofs.some(q=>x>q[0]&&x<q[2]&&z>q[1]&&z<q[3]);
+const inDugout = (x,z) => z>91.5 && Math.abs(x)>8.5;
+const ROOFS = TRENCH.roofs.map(q=>({min:[q[0],.4,q[1]],max:[q[2],.85,q[3]],col:0x7b5a3a}));
+// сетка для ходьбы ИИ, шаг 1 м
+const NAV = []; for (let x=-30;x<=30;x++) for (let z=74;z<=98;z++) if (canStand(x,z)) NAV.push([x,z]);
+const NIX = new Map(NAV.map((c,i)=>[c[0]+','+c[1],i]));
+const NNB = NAV.map(c=>[[1,0],[-1,0],[0,1],[0,-1]].map(d=>NIX.get((c[0]+d[0])+','+(c[1]+d[1]))).filter(i=>i!==undefined));
+const navNear = (x,z) => { let b=0,m=1e9; NAV.forEach((c,i)=>{const d=(c[0]-x)**2+(c[1]-z)**2; if(d<m){m=d;b=i;}}); return b; };
+function navDist(from) { const D=new Array(NAV.length).fill(1e9), q=[from]; D[from]=0; for (let h=0;h<q.length;h++) for (const n of NNB[q[h]]) if (D[n]>1e8) { D[n]=D[q[h]]+1; q.push(n); } return D; }
+// видно ли точку b из точки a: мешают кубы и земля
+function clear(a, b, boxes) {
+  const d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]], L=Math.hypot(...d);
+  for (const o of boxes) { let t0=0,t1=1; for (let i=0;i<3&&t0<=t1;i++) { if (Math.abs(d[i])<1e-9) { if (a[i]<o.min[i]||a[i]>o.max[i]) t1=-1; continue; }
+    let u=(o.min[i]-a[i])/d[i], w=(o.max[i]-a[i])/d[i]; if (u>w) [u,w]=[w,u]; if (u>t0) t0=u; if (w<t1) t1=w; } if (t0<=t1) return false; }
+  if (a[1]<0||b[1]<0) { const n=Math.ceil(L/.15); for (let i=1;i<n;i++) { const y=a[1]+d[1]*i/n; if (y<0&&y<groundAt(a[0]+d[0]*i/n,a[2]+d[2]*i/n)) return false; } }
+  return true;
+}
+const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+const dirOf = (yaw,pitch) => [-Math.sin(yaw)*Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw)*Math.cos(pitch)];
+const wrap = a => ((a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+const gauss = () => Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.2832*Math.random());
+
+// --- оружие. Все числа для баланса здесь ---
+const WEAPONS = [
+  {id:'shotgun', role:'Дробовик',  name:'Дробовик',   mag:6,  rate:.55, reload:.5, shell:true, n:24, spread:1.1, v:380, slow:.012, fat:.06, dmg:7.5, range:32, look:0xe0402f},
+  {id:'net',     role:'Сеткомёт',  name:'Сеткомёт',   mag:1,  rate:.3,  reload:5, n:1, spread:.4, v:36, slow:.012, dmg:0, range:25, net:1.35, grow:1.6, look:0x2f7fd0},
+  {id:'mg',      role:'Пулемёт',   name:'Пулемёт',    mag:60, rate:.095,reload:4, n:1, spread:.35, heat:.05, v:750, slow:.0016, fat:.12, dmg:12.5, range:90, look:0xf28c28},
+  {id:'jam',     role:'РЭБ',       name:'Глушилка',   mag:100,rate:0,   reload:0, cone:7, range:75, fill:.78, drain:24, regen:15, look:0x8a5cc2}
+];
+// дроны в бою: прочность, размер цели, взрыв. Радиусы целей чуть больше настоящих, иначе попасть слишком трудно
+const FIGHT = {
+  racer:  {hp:55,  r:.24, R:5.4, max:170, ai:18},
+  heavy:  {hp:130, r:.38, R:8.2, max:230, ai:15},
+  bomber: {hp:140, r:.34, R:6, max:155, ai:12}
+};
+const RULES = {drones:10, time:300, respawn:3.5, walk:3.4, run:5.6, crouch:1.7, heal:9, cut:1.9};
+const DIFF = {easy:{aim:1.25,react:.6,pilot:.95,miss:2,hp:.75,dmg:.7}, normal:{aim:1,react:.45,pilot:1,miss:1,hp:1.1,dmg:1}, hard:{aim:.8,react:.33,pilot:1,miss:.45,hp:1.6,dmg:1.3}}; // hp: запас прочности дрона, когда его ведёт ИИ
+
+// насколько криво целится ИИ-боец, градусы: постоянно, в первую секунду, от скорости цели
+const AIM = {base:1.7, start:2, track:3, cap:4};
+
+// автопилот ИИ: хочет ускорение a, превращает его в наклон и тягу того же самого физического дрона
+function autopilot(d, a, yaw) {
+  const c=d.c, F=[a[0],a[1]+G,a[2]], L=Math.hypot(...F)||1, zb=F.map(x=>x/L), up=rot(d.q,[0,1,0]), fw=rot(d.q,[0,0,-1]);
+  // ось поворота от текущего верха к нужному, в осях дрона
+  const ax=rot(d.q,[up[1]*zb[2]-up[2]*zb[1], up[2]*zb[0]-up[0]*zb[2], up[0]*zb[1]-up[1]*zb[0]],-1), k=Math.min(9,.33/c.tau);
+  const dy=wrap(yaw-Math.atan2(-fw[0],-fw[2])), y=rot(d.q,[0,clamp(dy*3,-3,3),0],-1);
+  return [c.m*L*Math.max(0,up[0]*zb[0]+up[1]*zb[1]+up[2]*zb[2]), [0,1,2].map(i=>clamp(ax[i]*k,-8,8)+y[i])];
+}
+
+// ходьба бойца по траншее
+function moveSoldier(s,q,dt) {
+  s.h+=((q.crouch?1.05:1.7)-s.h)*Math.min(1,dt*9);
+  const sp=q.crouch?RULES.crouch:q.sprint?RULES.run:RULES.walk, m=Math.hypot(q.mx,q.mz)||1, k=Math.min(1,m)/m*sp, vx=q.mx*k, vz=q.mz*k;
+  if (canStand(s.p[0]+vx*dt,s.p[2])) s.p[0]+=vx*dt; if (canStand(s.p[0],s.p[2]+vz*dt)) s.p[2]+=vz*dt;
+  s.v=[vx,0,vz]; s.sprint=!!q.sprint&&m>.1; s.step+=Math.hypot(vx,vz)*dt;
+}
+// помехи РЭБ: чем сильнее, тем больше дёргает
+const jitter = (jam,t) => jam>.25 ? [jam*(Math.sin(t*7.3)+Math.sin(t*17)), jam*(Math.sin(t*9.1+2)+Math.sin(t*13))] : [0,0];
+// полёт под управлением человека (a=null) или ИИ; true, если врезался. q.rest: сколько поворота мышью осталось
+function flyStep(B,dt,q,a) {
+  const d=B.d, n=jitter(B.jam,B.t), st=q?.st, DT=B.DT||.001, mxr=d.c.maxRate*RAD, env={boxes:B.boxes,wind:B.wind}, v0=[...d.v]; let left=dt, r=q?.mr||0, p=q?.mp||0, hard=false;
+  if (st) { st.roll=clamp(st.roll+n[0]*.3,-1,1); st.pitch=clamp(st.pitch+n[1]*.3,-1,1); }
+  while (left>1e-9) { const h=Math.min(DT,left); left-=h; let T=0,sp=[0,0,0];
+    if (B.alive) { if (a) [T,sp]=autopilot(d,[a.a[0]+n[0]*6,a.a[1],a.a[2]+n[1]*6],a.yaw);
+      else if (st) { const s={...st,mRoll:clamp(r*14,-mxr,mxr),mPitch:clamp(p*14,-mxr,mxr)}; r-=s.mRoll*h; p-=s.mPitch*h; [T,sp]=pilot(d,h,q.mode,q.gasMode,s); } }
+    d.step(h,T,sp,env);
+    if (B.alive&&d.touch&&(d.crashed||Math.hypot(v0[0]-d.v[0],v0[1]-d.v[1],v0[2]-d.v[2])>1.8)) { hard=true; break; } }
+  B.rest=[r,p]; return hard;
+}
+
+class Battle {
+  // opt: {boxes, wind, diffInf, diffDrone}. slots: кто за кого играет; пустой слот ведёт ИИ
+  constructor(drone, opt) {
+    this.d=drone; this.boxes=opt.boxes; this.wind=opt.wind||0; this.wv=[this.wind*.8,0,this.wind*.4];
+    this.di=DIFF[opt.diffInf||'normal']; this.dd=DIFF[opt.diffDrone||'normal'];
+    this.t=0; this.over=null; this.events=[]; this.human={drone:false,inf:[false,false,false,false]};
+    this.sol=WEAPONS.map((w,i)=>({i, p:[[-17,0,75],[7,0,79],[-25,0,80],[17,0,75]][i].map((v,k)=>k===1?-TRENCH.depth:v), v:[0,0,0], yaw:0, pitch:0, h:1.7, hp:100, ammo:w.mag, cool:0, rl:0, heat:0, beam:false, kills:0, step:0,
+      ai:{path:[],to:null,wait:0,err:[0,0],see:0,think:Math.random()*.3,duck:0,run:false}}));
+    this.shots=[]; this.nets=[]; this.bombs=[]; this.left=RULES.drones; this.wait=0; this.jam=0; this.cut=0; this.netted=false; this.hp=0; this.lastHit=-1; this.nid=1;
+    this.life=0; this.hist=[]; this.stat={hit:[0,0,0,0],shots:[0,0,0,0],dmg:0}; this.next=null;
+    this.spawn();
+  }
+  ev(t,o={}) { this.events.push({t,...o}); }
+  eye(s) { return [s.p[0],s.p[1]+s.h,s.p[2]]; }
+  spawn() {
+    const type=this.next||(Math.random()<.45?'racer':Math.random()<.45?'heavy':'bomber'), a=Math.random()*6.283, d=this.d;
+    d.setCraft(type); d.reset();
+    const R=80; let x=0,z=0,k=0; do { const b=a+k*.4; x=Math.sin(b)*R; z=TRENCH.center[1]+Math.cos(b)*R; } while (this.boxes.some(o=>x>o.min[0]-4&&x<o.max[0]+4&&z>o.min[2]-4&&z<o.max[2]+4&&o.max[1]>12)&&++k<16);
+    d.p=[x,18,z]; const yaw=Math.atan2(x-TRENCH.center[0],z-TRENCH.center[1]); d.q=[0,Math.sin(yaw/2),0,Math.cos(yaw/2)]; d.mot=d.mot.map(()=>d.mh);
+    this.life++; this.hist.length=0; this.f=FIGHT[type]; this.maxHp=this.hp=this.f.hp*this.dd.hp; this.jam=0; this.cut=0; this.netted=false; d.cut=false; this.alive=true; this.lastHit=-1;
+    this.pa={ph:'go',t:0,tgt:-1,off:[0,0],lag:null,side:Math.random()<.5?1:-1,cd:0};
+    this.ev('spawn',{type});
+  }
+  kill(by) { if (!this.alive) return; this.alive=false; this.d.crashed=true; this.wait=RULES.respawn; if (by>=0) { this.sol[by].kills++; } this.left--; this.ev('down',{by,p:[...this.d.p],type:this.d.type}); }
+  hurt(dmg,by) { if (!this.alive||dmg<=0) return; this.hp-=dmg; this.lastHit=by; this.stat.dmg+=dmg; this.ev('hit',{by,dmg}); if (this.hp<=0) this.kill(by); }
+  detonate() { // камикадзе взрывается; у сбросника рвутся оставшиеся гранаты
+    if (!this.alive) return; this.alive=false; const d=this.d, p=[...d.p]; d.crashed=true; this.wait=RULES.respawn; this.left--;
+    if (d.type!=='bomber'||d.bombs) this.blast(p,this.f.R,this.f.max); this.ev('used',{p});
+  }
+  blast(p,R,max) {
+    p=[p[0],Math.max(p[1],groundAt(p[0],p[2])+.12),p[2]]; let n=0; this.ev('boom',{p,R});
+    for (const s of this.sol) { if (s.hp<=0) continue; const e=this.eye(s), c=[s.p[0],s.p[1]+s.h*.55,s.p[2]], r=dist(p,c); if (r>R) continue;
+      const open=(clear(p,e,this.boxes)?.6:0)+(clear(p,c,this.boxes)?.4:0), k=Math.max(open,.1); // за стенкой траншеи только контузит
+      const dmg=max*this.dd.dmg*(1-r/R)**.8*k; s.hp-=dmg; this.ev('ouch',{i:s.i,dmg});
+      if (s.hp<=0) { s.hp=0; n++; s.beam=false; this.ev('dead',{i:s.i,v:[(c[0]-p[0])/r*7,8,(c[2]-p[2])/r*7]}); } }
+    return n;
+  }
+  // --- один шаг боя. inputs: {drone:{...}|null, inf:{номер:{...}}} ---
+  step(dt, inputs={}) {
+    if (this.over) return; this.t+=dt;
+    for (const s of this.sol) if (s.hp>0) { const h=inputs.inf?.[s.i]; this.soldier(s,h||this.aiSoldier(s,dt),dt); }
+    this.flyDrone(dt,inputs.drone);
+    this.fly(dt);
+    if (!this.alive && (this.wait-=dt)<=0 && this.left>0) this.spawn();
+    if (this.sol.every(s=>s.hp<=0)) this.over='drone';
+    else if (!this.alive&&this.left<=0&&this.bombs.length===0||this.t>=RULES.time) this.over='inf';
+    if (this.over) this.ev('over',{win:this.over});
+  }
+  // --- боец: одинаково исполняет нажатия человека и ИИ ---
+  soldier(s,q,dt) {
+    const w=WEAPONS[s.i]; s.yaw=q.yaw; s.pitch=clamp(q.pitch,-1.3,1.5);
+    s.lag=q.lag||0;
+    if (q.pos) { // гость сам ведёт своего бойца, мы только проверяем, что он не телепортировался
+      const [x,z,h]=q.pos, l=Math.hypot(x-s.p[0],z-s.p[2]); if (canStand(x,z)&&l<2.5) { s.step+=l; s.p[0]=x; s.p[2]=z; } s.h=clamp(h,1,1.7); s.sprint=!!q.sprint; s.v=[0,0,0];
+    } else moveSoldier(s,q,dt);
+    if (inDugout(s.p[0],s.p[2])) s.hp=Math.min(100,s.hp+RULES.heal*dt);
+    s.cool-=dt; s.heat=Math.max(0,s.heat-dt*(s.cool>0?.3:1.6));
+    if (w.id==='jam') { // глушилка: держишь луч на дроне, его помехи растут
+      if (s.hot&&s.ammo>35) s.hot=false; s.beam=q.fire&&!s.hot&&s.ammo>0;
+      if (s.beam) { const D=this.past(s.lag).p; s.ammo-=w.drain*dt; if (s.ammo<=0) { s.ammo=0; s.hot=true; }
+        const e=this.eye(s), r=dist(e,D), a=dirOf(s.yaw,s.pitch), c=[0,1,2].reduce((x,i)=>x+a[i]*(D[i]-e[i]),0)/(r||1);
+        s.lock=this.alive&&r<w.range&&c>Math.cos(w.cone*RAD)&&clear(e,D,this.boxes);
+        if (s.lock) { this.jam=Math.min(1,this.jam+w.fill*(1-.6*r/w.range)*dt); this.jamBy=s.i; } }
+      else { s.ammo=Math.min(100,s.ammo+w.regen*dt); s.lock=false; }
+      return;
+    }
+    if (s.rl>0) { s.rl-=dt; if (w.shell&&q.fire&&s.ammo>0) s.rl=0; else { if (s.rl<=0) { if (w.shell) { s.ammo++; this.ev('shell',{i:s.i}); if (s.ammo<w.mag) s.rl=w.reload; } else { s.ammo=w.mag; this.ev('shell',{i:s.i}); } } return; } }
+    if (q.reload) s.askR=true; if (q.fire&&s.ammo>0&&!q.reload||s.ammo>=w.mag) s.askR=false; // нажал R во время выстрела: перезарядит сразу после
+    if ((s.askR||s.ammo<=0)&&s.ammo<w.mag&&s.cool<=0) { s.rl=w.reload; s.askR=false; return; }
+    if (q.fire&&s.cool<=0&&s.ammo>0&&!s.sprint) {
+      s.ammo--; s.cool=w.rate; this.stat.shots[s.i]++; const e=this.eye(s), sg=(w.spread+(s.heat*2.2))*RAD; if (w.heat) s.heat=Math.min(1,s.heat+w.heat);
+      const b=dirOf(s.yaw,s.pitch), rt=[Math.cos(s.yaw),0,-Math.sin(s.yaw)], u=[rt[1]*b[2]-rt[2]*b[1],rt[2]*b[0]-rt[0]*b[2],rt[0]*b[1]-rt[1]*b[0]];
+      for (let n=0;n<w.n;n++) { const g1=gauss()*sg, g2=gauss()*sg, v=[0,1,2].map(i=>(b[i]+rt[i]*g1+u[i]*g2)*w.v);
+        if (w.net) this.nets.push({id:this.nid++,p:[...e],v,r:.25,t:0,by:s.i,lag:s.lag}); else this.shots.push({p:[...e],v,w,by:s.i,t:0,lag:s.lag}); }
+      this.ev('shot',{i:s.i,p:e,y:s.yaw,a:s.pitch});
+    }
+  }
+  // --- пули, сети, гранаты ---
+  fly(dt) {
+    this.hist.push({t:this.t,p:[...this.d.p],v:[...this.d.v]}); if (this.hist.length>70) this.hist.shift();
+    const sweep=(b,r)=>{ const {p:D,v:V}=this.past(b.lag), q=[0,1,2].map(i=>b.p[i]-(D[i]-V[i]*dt)), u=[0,1,2].map(i=>(b.v[i]-V[i])*dt), uu=u[0]*u[0]+u[1]*u[1]+u[2]*u[2], t=clamp(-(q[0]*u[0]+q[1]*u[1]+q[2]*u[2])/(uu||1),0,1); return Math.hypot(q[0]+u[0]*t,q[1]+u[1]*t,q[2]+u[2]*t)<r; };
+    const wall=(a,b)=>b[1]<groundAt(b[0],b[2])||this.boxes.some(o=>{ // отрезок против кубов рядом
+      if (Math.max(a[0],b[0])<o.min[0]||Math.min(a[0],b[0])>o.max[0]||Math.max(a[2],b[2])<o.min[2]||Math.min(a[2],b[2])>o.max[2]||Math.min(a[1],b[1])>o.max[1]||Math.max(a[1],b[1])<o.min[1]) return false; return !clear(a,b,[o]); });
+    let dm=0,by=-1;
+    this.shots=this.shots.filter(b=>{ const v=Math.hypot(...b.v);
+      if (this.alive&&sweep(b,this.f.r+(b.w.fat||0))) { dm+=b.w.dmg*(v/b.w.v); by=b.by; return false; }
+      const n=[0,1,2].map(i=>b.p[i]+b.v[i]*dt); if (wall(b.p,n)) return false; b.p=n; b.t+=dt;
+      const k=Math.exp(-b.w.slow*v*dt); b.v=b.v.map(x=>x*k); b.v[1]-=G*dt; return b.t<1.2&&v>90; });
+    if (dm) { this.stat.hit[by]++; this.hurt(dm,by); }
+    this.nets=this.nets.filter(b=>{ b.r=Math.min(WEAPONS[1].net,.15+b.t*WEAPONS[1].grow);
+      if (this.alive&&sweep(b,b.r+this.f.r)) { this.stat.hit[b.by]++; this.netted=true; this.ev('netted',{by:b.by}); this.kill(b.by); return false; }
+      const n=[0,1,2].map(i=>b.p[i]+b.v[i]*dt); if (wall(b.p,n)) return false; b.p=n; b.t+=dt; const k=Math.exp(-WEAPONS[1].slow*Math.hypot(...b.v)*dt); b.v=b.v.map(x=>x*k); b.v[1]-=G*dt; return b.t<2; });
+    this.bombs=this.bombs.filter(b=>{ let l=dt,h=false; while (l>0&&!h) { const q=Math.min(l,.005); h=stepBomb(b,q,this.boxes,this.wv); l-=q; } if (h) this.blast(b.p,FIGHT.bomber.R,FIGHT.bomber.max); return !h; });
+  }
+  // где был дрон lag секунд назад: стрелок в сети видит его с опозданием, попадание считаем по тому, что видел он
+  past(lag) { const H=this.hist; if (!lag||!H.length) return this.d; const t=this.t-lag; for (let i=H.length-1;i>0;i--) if (H[i-1].t<=t) { const a=H[i-1],b=H[i],k=clamp((t-a.t)/(b.t-a.t||1),0,1); return {p:a.p.map((x,j)=>x+(b.p[j]-x)*k),v:b.v}; } return H[0]; }
+  // --- дрон: человек или ИИ, физика одна ---
+  flyDrone(dt,q) {
+    const d=this.d; d.wind[0]=this.wv[0]; d.wind[2]=this.wv[2];
+    this.jam=Math.max(0,this.jam-.22*dt);
+    if (this.jam>=.97&&this.cut<=0&&this.alive) { this.cut=RULES.cut; this.lastHit=this.jamBy; this.ev('jammed',{by:this.jamBy}); }
+    if (this.cut>0) { this.cut-=dt; if (this.cut<=0) this.jam=.35; }
+    d.cut=this.cut>0;
+    if (q?.next) this.next=q.next;
+    if (this.alive&&q?.trigger) { if (d.c.drop) this.release(); else { this.detonate(); return; } }
+    let hard=false; const R=q?.remote;
+    if (R&&this.alive) { // пилот в сети считает полёт у себя и присылает положение
+      if (R.life===this.life) { if (R.n!==this.rn) { this.rn=R.n; d.p=[...R.p]; d.v=[...R.v]; d.q=[...R.q]; d.w=[...R.w]; d.mot=[...R.mot]; d.soc=R.soc; this.quiet=0; } else if ((this.quiet=(this.quiet||0)+dt)<.4) for (let i=0;i<3;i++) d.p[i]+=d.v[i]*dt; hard=R.crash; }
+    } else hard=flyStep(this,dt,q,!q&&this.alive?this.aiDrone(dt):null);
+    if (this.alive&&hard) { // упал из-за РЭБ: засчитать стрелку
+      if (this.cut>0||(this.jam>.6&&this.lastHit===this.jamBy)) this.kill(this.lastHit); else this.detonate(); }
+    if (this.alive&&d.type!=='bomber') for (const s of this.sol) if (s.hp>0&&dist(d.p,[s.p[0],s.p[1]+s.h*.7,s.p[2]])<1.1) { this.detonate(); break; }
+    if (this.alive&&d.soc<=0) this.kill(-1);
+    if (this.alive&&Math.hypot(d.p[0],d.p[2]-82)>420) this.kill(-1);
+  }
+  release() { const b=dropBomb(this.d); if (b) { b.id=this.nid++; this.bombs.push(b); this.ev('drop',{}); } }
+  // --- ИИ пилота: подлетает, кружит, пикирует; сбросник висит над целью ---
+  aiDrone(dt) {
+    const d=this.d, A=this.pa, k=this.dd.pilot, sp=this.f.ai*k; A.t+=dt; A.cd-=dt;
+    const live=this.sol.filter(s=>s.hp>0); if (!live.length) return {a:[0,0,0],yaw:0};
+    let s=this.sol[A.tgt]; if (!s||s.hp<=0||A.re<this.t) { A.re=this.t+5; const sc=x=>dist(x.p,d.p)*.3+(roofed(x.p[0],x.p[2])?60:0)+(x.h<1.3?8:0)+Math.random()*22; s=live.map(x=>[sc(x),x]).sort((a,b)=>a[0]-b[0])[0][1]; A.tgt=s.i; }
+    // видит цель с запаздыванием и ошибкой
+    A.lag=A.lag?A.lag.map((v,i)=>v+(s.p[i]-v)*Math.min(1,dt*3.2*k)):[...s.p];
+    const hid=roofed(s.p[0],s.p[2]), T=[A.lag[0]+A.off[0],-.5,A.lag[2]+A.off[1]], dx=T[0]-d.p[0], dz=T[2]-d.p[2], L=Math.hypot(dx,dz)||1, ux=dx/L, uz=dz/L;
+    const jx=Math.sin(this.t*2.3)+.6*Math.sin(this.t*4.1+1), miss=()=>[gauss()*.68*this.dd.miss,gauss()*.68*this.dd.miss];
+    let want, bomber=d.type==='bomber'&&d.bombs>0;
+    if (bomber) {
+      const y=33, P=(A.pc=(A.pi=(A.pi||0)+1)%3&&A.pc?A.pc:predict(d,[],this.wv)?.p)||d.p, ex=T[0]-P[0], ez=T[2]-P[2], e=Math.hypot(ex,ez), g=Math.min(1,sp/(e*.8+.01))*.8;
+      want=[ex*g+jx*.9*uz,clamp((y-d.p[1])*1.2,-4,5),ez*g-jx*.9*ux];
+      if (e<.9&&A.cd<=0&&!hid) { this.release(); A.cd=1.8/k; A.off=miss(); if (Math.random()<.5) A.re=0; }
+    } else if (A.ph==='go') {
+      const R=s.h<1.3?16:30; want=[ux*sp*(L>R?1:-.6)-uz*jx*4,clamp((17-d.p[1])*1.2,-5,6),uz*sp*(L>R?1:-.6)+ux*jx*4];
+      if (Math.abs(L-R)<7) { A.ph='orbit'; A.t=0; A.wait=.8+Math.random()*3; }
+    } else if (A.ph==='orbit') {
+      const R=s.h<1.3?16:30; want=[-uz*A.side*sp*.6+ux*(L-R)*.8,(17+jx*2-d.p[1])*1.2,ux*A.side*sp*.6+uz*(L-R)*.8];
+      if (A.t>A.wait&&!hid) { A.ph='dive'; A.t=0; A.off=miss(); } else if (A.t>7) { A.ph='go'; A.re=0; A.t=0; }
+    } else { // пике
+      const dy=T[1]-d.p[1], q=Math.hypot(L,dy)||1, V=sp*1.12, w=q>9?3.2:.4; want=[dx/q*V-uz*jx*w,dy/q*V,dz/q*V+ux*jx*w];
+      if (hid&&q>8||A.t>7) { A.ph='go'; A.t=0; A.re=0; }
+      // добавить подъёмную составляющую не нужно: взрыв об землю
+    }
+    // не врезаться в кубы по дороге
+    if (A.ph!=='dive') for (const o of this.boxes) { if (o.max[1]<d.p[1]-4) continue; const cx=(o.min[0]+o.max[0])/2-d.p[0], cz=(o.min[2]+o.max[2])/2-d.p[2], r=Math.hypot(o.max[0]-o.min[0],o.max[2]-o.min[2])/2+5, l=Math.hypot(cx,cz); if (l<r+6) { want[1]=Math.max(want[1],5); want[0]-=cx/l*8; want[2]-=cz/l*8; } }
+    const a=[0,1,2].map(i=>clamp(2.6*(want[i]-d.v[i]),-15,15)); a[1]=Math.max(a[1],-8.5);
+    return {a, yaw:Math.atan2(-ux,-uz)};
+  }
+  // --- ИИ бойца: возвращает такие же «нажатия», как человек ---
+  aiSoldier(s,dt) {
+    const w=WEAPONS[s.i], A=s.ai, d=this.d, e=this.eye(s), q={mx:0,mz:0,yaw:s.yaw,pitch:s.pitch,crouch:false,sprint:false,fire:false,reload:false};
+    const r=dist(e,d.p), cls=-[0,1,2].reduce((x,i)=>x+(d.p[i]-e[i])*d.v[i],0)/(r||1);
+    if ((A.think-=dt)<=0) { A.think=.22;
+      A.vis=this.alive&&r<130&&clear(e,d.p,this.boxes);
+      A.danger=null; for (const b of this.bombs) { const f=A.bf?.id===b.id?A.bf.p:null, c={p:[...b.p],v:[...b.v],t:0}; let P=f; if (!P) { for (let i=0;i<300;i++) if (stepBomb(c,.03,[],this.wv)) break; P=c.p; A.bf={id:b.id,p:P}; } if (Math.hypot(P[0]-s.p[0],P[2]-s.p[2])<5&&b.p[1]<15/this.di.aim) A.danger=P; }
+      const inD=inDugout(s.p[0],s.p[2]); if (s.hp<45) A.hurt=true; if (s.hp>85) A.hurt=false;
+      if (A.danger) { this.flee(s,A.danger); A.run=true; }
+      else if (A.hurt&&!inD) { if (!A.home) { A.home=true; this.goTo(s,s.p[0]<0?-12:12,95); } A.run=true; }
+      else if (A.hurt) { A.path=[]; }
+      else { A.home=false; A.run=false; if (!A.path.length&&(A.wait-=.22)<=0) { A.wait=2+Math.random()*4; const c=NAV[Math.random()*NAV.length|0]; if (c[1]<90&&Math.abs(c[0]-[-14,3,-20,14][s.i])<14) this.goTo(s,c[0],c[1]); } }
+    }
+    A.see=A.vis&&this.alive?A.see+dt:Math.max(0,A.see-dt*2);
+    if (A.path.length) { const c=NAV[A.path[0]], x=c[0]-s.p[0], z=c[1]-s.p[2], l=Math.hypot(x,z); if (l<.25) A.path.shift(); else { q.mx=x/l; q.mz=z/l; q.sprint=A.run; } }
+    // пикирует прямо на меня: стреляю до последнего, потом ныряю
+    if (this.alive&&d.type!=='bomber'&&r<9*Math.min(1.3,1/this.di.aim)&&cls>5) { q.crouch=true; }
+    if (A.vis&&A.see>this.di.react) {
+      const v=w.v||9e9, tf=r/v*(w.net?1.12:1), P=[0,1,2].map(i=>d.p[i]+d.v[i]*tf-e[i]); if (v<1e6) P[1]+=.5*G*tf*tf;
+      // ошибка прицеливания: гуляет, уменьшается по мере слежения, растёт от угловой скорости цели
+      const om=Math.hypot(...d.v)/Math.max(r,3), sg=this.di.aim*(AIM.base+AIM.start*Math.exp(-A.see/1.1)+Math.min(AIM.cap,om*AIM.track))*RAD;
+      for (let i=0;i<2;i++) A.err[i]+=-A.err[i]*2.2*dt+gauss()*sg*Math.sqrt(2*2.2*dt);
+      const yw=Math.atan2(-P[0],-P[2])+A.err[0], pt=Math.atan2(P[1],Math.hypot(P[0],P[2]))+A.err[1], mr=3.6*dt, dy=wrap(yw-s.yaw), dp=pt-s.pitch;
+      q.yaw=s.yaw+clamp(dy,-mr,mr); q.pitch=s.pitch+clamp(dp,-mr,mr);
+      const on=Math.abs(dy)<.05&&Math.abs(dp)<.05; q.fire=on&&r<w.range*(w.net?.8:1)&&!q.sprint; if (w.id==='mg'&&s.heat>.75) q.fire=false; if (w.id==='jam') q.fire=r<w.range&&(s.beam||s.ammo>45);
+      if (s.rl>0) q.fire=q.fire&&s.ammo>2&&r<20;
+    } else if (this.alive&&r<70) { const yw=Math.atan2(-(d.p[0]-e[0]),-(d.p[2]-e[2])); q.yaw=s.yaw+clamp(wrap(yw-s.yaw),-2*dt,2*dt); q.pitch=s.pitch+(.25-s.pitch)*dt*2; if (s.ammo<w.mag*.5) q.reload=true; }
+    else if (s.ammo<w.mag) q.reload=true;
+    return q;
+  }
+  goTo(s,x,z) { const D=navDist(navNear(x,z)); let c=navNear(s.p[0],s.p[2]); const P=[c]; for (let i=0;i<120&&D[c]>0;i++) { c=NNB[c].reduce((a,b)=>D[b]<D[a]?b:a,NNB[c][0]); P.push(c); } s.ai.path=P; }
+  flee(s,P) { const D=navDist(navNear(s.p[0],s.p[2])); let b=0,m=-1e9; NAV.forEach((c,i)=>{ const v=Math.min(9,Math.hypot(c[0]-P[0],c[1]-P[2]))*2-D[i]; if (D[i]<11&&v>m) { m=v; b=i; } }); this.goTo(s,...NAV[b]); }
+  // --- всё, что нужно игрокам для картинки; только простые числа, готово к отправке по сети ---
+  snapshot() {
+    const d=this.d;
+    return {t:this.t, life:this.life, over:this.over, left:this.left, wait:this.wait,
+      drone:{type:d.type,p:[...d.p],v:[...d.v],q:[...d.q],mot:[...d.mot],hp:this.hp,max:this.maxHp,alive:this.alive,jam:this.jam,cut:this.cut>0,netted:this.netted,bombs:d.bombs,soc:d.soc},
+      sol:this.sol.map(s=>({i:s.i,p:[...s.p],yaw:s.yaw,pitch:s.pitch,h:s.h,hp:s.hp,ammo:s.ammo,rl:s.rl,heat:s.heat,beam:s.beam,lock:!!s.lock,hot:!!s.hot,kills:s.kills,step:s.step})),
+      shots:this.shots.map(b=>({p:[...b.p],v:[...b.v]})), nets:this.nets.map(b=>({id:b.id,p:[...b.p],v:[...b.v],r:b.r})), bombs:this.bombs.map(b=>({id:b.id,p:[...b.p],v:[...b.v]}))};
+  }
+}
+
+// ===== СЕТЬ: упаковка снимка в короткий массив и обратно =====
+const TYPES=['racer','heavy','bomber'], r3=x=>Math.round(x*1000)/1000, r2=x=>Math.round(x*100)/100;
+function pack(N) { const d=N.drone; return {t:r3(N.t),f:N.life,o:N.over,l:N.left,w:r2(N.wait),
+  d:[TYPES.indexOf(d.type),...d.p.map(r3),...d.v.map(r2),...d.q.map(r3),...d.mot.map(r2),r2(d.hp),r2(d.max),+d.alive,r2(d.jam),+d.cut,+d.netted,d.bombs,r3(d.soc)],
+  s:N.sol.map(s=>[r3(s.p[0]),r3(s.p[1]),r3(s.p[2]),r3(s.yaw),r3(s.pitch),r2(s.h),r2(s.hp),r2(s.ammo),r2(s.rl),r2(s.heat),+s.beam|s.lock<<1|s.hot<<2,s.kills,r2(s.step)]),
+  n:N.nets.map(b=>[b.id,...b.p.map(r2),...b.v.map(r2),r2(b.r)]), b:N.bombs.map(b=>[b.id,...b.p.map(r2),...b.v.map(r2)])}; }
+function unpack(m) { const d=m.d; return {t:m.t,life:m.f,over:m.o,left:m.l,wait:m.w,shots:[],
+  drone:{type:TYPES[d[0]]||'racer',p:d.slice(1,4),v:d.slice(4,7),q:d.slice(7,11),mot:d.slice(11,15),hp:d[15],max:d[16],alive:!!d[17],jam:d[18],cut:!!d[19],netted:!!d[20],bombs:d[21],soc:d[22]},
+  sol:m.s.map((a,i)=>({i,p:a.slice(0,3),yaw:a[3],pitch:a[4],h:a[5],hp:a[6],ammo:a[7],rl:a[8],heat:a[9],beam:!!(a[10]&1),lock:!!(a[10]&2),hot:!!(a[10]&4),kills:a[11],step:a[12]})),
+  nets:m.n.map(a=>({id:a[0],p:a.slice(1,4),v:a.slice(4,7),r:a[7]})), bombs:m.b.map(a=>({id:a[0],p:a.slice(1,4),v:a.slice(4,7)}))}; }
+// числа от гостя: всё проверяем, прежде чем пустить в бой
+const num=(x,a,b)=>typeof x==='number'&&isFinite(x)?clamp(x,a,b):0, vec=(v,n,m)=>Array.from({length:n},(_,i)=>num(v?.[i],-m,m));
+function readInput(m,slot,B) { const lag=clamp(B.t-num(m.t,0,1e5),0,.4);
+  if (slot==='drone') { const q=vec(m.q,4,1), l=Math.hypot(...q); return {remote:{n:num(m.n,0,1e9),life:num(m.f,0,1e6),p:vec(m.p,3,600),v:vec(m.v,3,90),q:l>.5?q.map(x=>x/l):[0,0,0,1],w:vec(m.w,3,40),mot:vec(m.m,4,1),soc:num(m.s,0,1),crash:!!m.c},trig:num(m.g,0,1e6),next:TYPES.includes(m.x)?m.x:null}; }
+  return {mx:0,mz:0,pos:[num(m.x,-40,40),num(m.z,60,110),num(m.h,1,1.7)],yaw:num(m.y,-1e4,1e4),pitch:num(m.a,-1.3,1.5),crouch:!!m.c,sprint:!!m.r,fire:!!m.f,reload:!!m.R,lag}; }
+
+// ===== БОЙ У ГОСТЯ: те же поля, что у Battle, но данные приходят от хозяина комнаты =====
+class Mirror {
+  constructor(drone,opt,slot) { this.d=drone; this.boxes=opt.boxes; this.wind=opt.wind||0; this.slot=slot; this.buf=[]; this.rt=0; this.t=0; this.events=[]; this.shots=[]; this.life=0; this.seen=0; this.alive=false; this.jam=0; this.cut=0; this.over=null; this.crash=false; this.trig=0; this.N=null; this.mine=null; this.sol=[]; this.off=0; d_cut(drone); }
+  push(m) { const N=unpack(m), l=this.buf[this.buf.length-1]; if (l&&N.t<=l.t) return; if (!l) this.rt=N.t-.1; this.buf.push(N); if (this.buf.length>40) this.buf.shift(); }
+  eye(s) { return [s.p[0],s.p[1]+s.h,s.p[2]]; }
+  snapshot() { return this.N; }
+  addShot(e) { const w=WEAPONS[e.i]; if (!w||w.net||!w.v) return; const b=dirOf(e.y,e.a), sg=w.spread*RAD*w.v; for (let i=0;i<w.n;i++) this.shots.push({p:[...e.p],v:b.map(x=>x*w.v+gauss()*sg),t:0}); }
+  step(dt,I) {
+    const last=this.buf[this.buf.length-1]; if (!last) return; const d=this.d;
+    this.rt+=dt; const gap=last.t-.1-this.rt; this.rt+=Math.abs(gap)>.6?gap:gap*Math.min(1,dt*2.5); this.t=this.rt+.1;
+    let i=this.buf.length-1; while (i>0&&this.buf[i-1].t>this.rt) i--; const b=this.buf[i], a=this.buf[Math.max(0,i-1)], k=clamp((this.rt-a.t)/(b.t-a.t||1),0,1), mix=(x,y)=>x.map((v,j)=>v+(y[j]-v)*k);
+    const N={...b,sol:b.sol.map((s,j)=>{const o=a.sol[j]; return {...s,p:mix(o.p,s.p),yaw:o.yaw+wrap(s.yaw-o.yaw)*k,pitch:o.pitch+(s.pitch-o.pitch)*k,h:o.h+(s.h-o.h)*k,step:o.step+(s.step-o.step)*k};}),
+      nets:b.nets.map(n=>({...n,p:n.p.map((x,j)=>x+n.v[j]*(this.rt-b.t))})), bombs:b.bombs.map(n=>({...n,p:n.p.map((x,j)=>x+n.v[j]*(this.rt-b.t))})), drone:{...b.drone}};
+    if (a.life===b.life) { N.drone.p=mix(a.drone.p,b.drone.p); N.drone.v=mix(a.drone.v,b.drone.v); const s=a.drone.q.reduce((x,v,j)=>x+v*b.drone.q[j],0)<0?-1:1, q=a.drone.q.map((v,j)=>v*s+(b.drone.q[j]-v*s)*k), l=Math.hypot(...q)||1; N.drone.q=q.map(x=>x/l); }
+    this.over=last.over; this.left=last.left;
+    if (this.slot==='drone') { // свой дрон считаю сам, чтобы управление не запаздывало
+      const D=last.drone; if (last.life!==this.life) { this.life=last.life; this.crash=false; d.setCraft(D.type); d.reset(); d.p=[...D.p]; d.v=[...D.v]; d.q=[...D.q]; d.mot=d.mot.map(()=>d.mh); this.alive=true; this.events.push({t:'spawn',type:D.type}); }
+      this.alive=D.alive; if (!D.alive) d.crashed=true; if (d.bombs!==D.bombs) { d.bombs=D.bombs; d.setMass(); } this.jam=D.jam; this.cut=D.cut?1:0; d.cut=D.cut; d.wind[0]=this.wind*.8; d.wind[2]=this.wind*.4;
+      const q=I.drone; if (q?.trigger&&D.alive) this.trig++; this.next=q?.next; if (!this.crash&&flyStep(this,dt,q,null)) this.crash=true;
+      N.drone={...D,p:[...d.p],v:[...d.v],q:[...d.q],mot:[...d.mot],soc:d.soc};
+    } else { if (b.life!==this.life) { this.life=b.life; d.setCraft(b.drone.type); d.reset(); this.events.push({t:'spawn',type:b.drone.type}); }
+      d.p=[...N.drone.p]; d.v=[...N.drone.v]; d.q=[...N.drone.q]; d.mot=[...N.drone.mot]; d.bombs=N.drone.bombs; d.soc=N.drone.soc; d.crashed=!N.drone.alive; d.touch=false; this.alive=N.drone.alive; this.jam=N.drone.jam; this.cut=N.drone.cut?1:0;
+      const L=last.sol[this.slot], q=I.inf?.[this.slot]; if (L) { const m=this.mine??={...L,p:[...L.p],v:[0,0,0]}; const s=N.sol[this.slot]; Object.assign(s,{hp:L.hp,ammo:L.ammo,rl:L.rl,heat:L.heat,beam:L.beam,lock:L.lock,hot:L.hot,kills:L.kills});
+        if (L.hp>0&&q) { moveSoldier(m,q,dt); this.off=dist(m.p,L.p)>2.2?this.off+dt:0; if (this.off>.6) { m.p=[...L.p]; this.off=0; } Object.assign(s,{p:[...m.p],h:m.h,step:m.step,yaw:q.yaw,pitch:q.pitch}); } } }
+    this.shots=this.shots.filter(s=>{ s.t+=dt; for (let j=0;j<3;j++) s.p[j]+=s.v[j]*dt; return s.t<.28&&s.p[1]>groundAt(s.p[0],s.p[2]); }); N.shots=this.shots;
+    this.N=N; this.sol=N.sol;
+  }
+  // что отправить хозяину
+  message(q,n) { const d=this.d; if (this.slot==='drone') return {k:'i',n,t:r3(this.rt),f:this.life,p:d.p.map(r3),v:d.v.map(r2),q:d.q.map(r3),w:d.w.map(r2),m:d.mot.map(r2),s:r3(d.soc),c:+this.crash,g:this.trig,x:this.next||0};
+    const m=this.mine; if (!m||!q) return {k:'p'}; return {k:'i',n,t:r3(this.rt),x:r3(m.p[0]),z:r3(m.p[2]),h:r2(m.h),y:r3(q.yaw),a:r3(q.pitch),c:+!!q.crouch,r:+!!q.sprint,f:+!!q.fire,R:+!!q.reload}; }
+}
+const d_cut=d=>{d.cut=false;};
+</script>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+let play='free', B=null; // play: free полёт, inf бой за пехоту, drone бой за дрон
+// ---------- настройки ----------
+const S = {craft:'racer',gas:'assist',cam:15,sens:1,wind:'0',inv:false,noise:true,tips:true,aim:true,role:'0',diff:'normal',voice:1,name:'',vol:.4,pad:null};
+try { Object.assign(S, JSON.parse(localStorage.getItem('fpv')||'{}')); } catch {}
+const save = () => { try { localStorage.setItem('fpv', JSON.stringify(S)); } catch {} };
+for (const k of ['craft','gas','cam','sens','wind','inv','noise','tips','vol','aim','role','diff','voice']) {
+  const el = $('s-'+k), box = el.type==='checkbox';
+  box ? el.checked=S[k] : el.value=S[k];
+  el.addEventListener('input', () => {
+    S[k] = box ? el.checked : el.type==='range' ? +el.value : el.value;
+    if (k==='craft'&&play==='free') { drone.setCraft(S.craft); respawn(); buildModel(); }
+    save();
+  });
+}
+
+// ---------- карта ----------
+const targets=[[14,-50],[-14,-72],[62,-62],[-38,28],[45,60],[-70,-20],[-110,-90]]; // центры мишеней
+const boxes = [], COL = {white:0xf4f1e6, red:0xe0402f, blue:0x2f7fd0, orange:0xf28c28, dark:0x3c4f63};
+function box(x,z,w,h,l,col,y=0) { boxes.push({min:[x-w/2,y,z-l/2],max:[x+w/2,y+h,z+l/2],col}); }
+function gate(x,z,s,col,side) { // квадратные ворота
+  const t=.5, a=(dx,w,h,y)=>side?box(x,z+dx,t,h,w,col,y):box(x+dx,z,w,h,t,col,y);
+  a(-s/2-t/2,t,s+t,0); a(s/2+t/2,t,s+t,0); a(0,s,t,s);
+}
+gate(0,-35,5,COL.orange); gate(14,-75,5,COL.orange); gate(48,-100,4,COL.orange,true); gate(80,-72,4,COL.orange); gate(66,-24,3.5,COL.orange); gate(28,14,3.5,COL.orange,true);
+for (let i=0;i<7;i++) box(-30-(i%2)*7,-20-i*13,3,6+i,3,i%2?COL.white:COL.blue);           // слалом
+const landmarks = [[0,-190,'1',COL.red],[190,0,'2',COL.blue],[0,190,'3',COL.white],[-190,0,'4',COL.orange]];
+for (const [x,z,,c] of landmarks) box(x,z,14,38,14,c);
+box(-95,55,30,9,18,COL.white); box(-95,55,14,7,10,COL.red,9);                               // дом из блоков
+box(95,80,8,4,46,COL.dark); box(112,80,8,4,46,COL.dark); box(103.5,80,25,1.5,46,COL.white,4); // туннель
+{ let s=7; const R=()=>(s=(s*16807)%2147483647)/2147483647;                                // остальное вразброс
+  let n=0; for(let q=0;q<4000&&n<95;q++){ const a=R()*6.283,r=25+R()*250,x=Math.sin(a)*r,z=Math.cos(a)*r,w=1.5+R()*R()*11,h=w*(.6+R()*1.1);
+    if (boxes.some(b=>x+w/2+5>b.min[0]&&x-w/2-5<b.max[0]&&z+w/2+5>b.min[2]&&z-w/2-5<b.max[2]) || (Math.abs(x)<9&&z<10) || (Math.abs(x)<44+w&&z>62-w&&z<110+w) || targets.some(t=>Math.hypot(t[0]-x,t[1]-z)<w+9) || (x>0&&x<90&&z>-110&&z<25)) continue;
+    box(x,z,w,h,w,[COL.white,COL.white,COL.dark,COL.blue,COL.red][R()*5|0]); n++; } }
+
+boxes.push(...ROOFS);
+
+// ---------- сцена ----------
+const gl = new THREE.WebGLRenderer({canvas:$('view'),antialias:true,powerPreference:'high-performance'});
+gl.shadowMap.enabled=true; gl.shadowMap.autoUpdate=false; gl.shadowMap.needsUpdate=true;
+const scene = new THREE.Scene(), HAZE=0xcfe4f2;
+scene.fog = new THREE.Fog(HAZE,180,900);
+scene.add(new THREE.HemisphereLight(0xe4f2ff,0xc9a860,.72));
+const sun = new THREE.DirectionalLight(0xfff1d0,.75); sun.position.set(180,260,120); sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-300,right:300,top:300,bottom:-300,near:10,far:800}); sun.shadow.mapSize.set(4096,4096); sun.shadow.bias=-.0008; scene.add(sun);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1400,24,16), new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+  vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'varying vec3 d;void main(){vec3 n=normalize(d);float h=max(n.y,0.);vec3 c=mix(vec3(.812,.894,.949),vec3(.16,.46,.80),pow(h,.55));float s=max(dot(n,normalize(vec3(180.,260.,120.))),0.);c+=vec3(1.,.9,.6)*(pow(s,900.)*1.5+pow(s,12.)*.18);gl_FragColor=vec4(c,1.);}'}));
+scene.add(sky);
+function tex(px,draw){ const c=document.createElement('canvas'); c.width=c.height=px; draw(c.getContext('2d'),px); const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=gl.capabilities.getMaxAnisotropy(); return t; }
+// земля: тонкая клетка 1 м, шашки 10 м
+const gt = tex(2048,(g,n)=>{ const m=n/40; for(let i=0;i<4;i++)for(let j=0;j<4;j++){ g.fillStyle=(i+j)%2?'#d9b850':'#cda941'; g.fillRect(i*10*m,j*10*m,10*m,10*m);}
+  for(let k=0;k<5000;k++){ g.fillStyle=k%2?'#b8923488':'#ecd07a88'; g.fillRect(Math.random()*n,Math.random()*n,3,10); }
+  for(let i=0;i<=40;i++){ const b=i%10===0; g.fillStyle=b?'#fff6d8':'#fff6d855'; const w=b?8:2; g.fillRect(i*m-w/2,0,w,n); g.fillRect(0,i*m-w/2,n,w);} });
+// земля с вырезанной траншеей: режем поле на клетки по краям прямоугольников
+function quads(mat,list){ const P=[],U=[],N=[],I=[]; for(const [a,b,c,d,n,u] of list){ const k=P.length/3; for(const v of [a,b,c,d]) P.push(...v); for(let i=0;i<4;i++) N.push(...n); U.push(...u); I.push(k,k+1,k+2,k,k+2,k+3); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2)); g.setIndex(I); const m=new THREE.Mesh(g,mat); m.receiveShadow=true; scene.add(m); return m; }
+{ const X=[...new Set([-1500,1500,-32,32,...TRENCH.rects.flatMap(q=>[q[0],q[2]])])].sort((a,b)=>a-b), Z=[...new Set([-1500,1500,72,100,...TRENCH.rects.flatMap(q=>[q[1],q[3]])])].sort((a,b)=>a-b), top=[],low=[],wal=[], D=-TRENCH.depth;
+  const inn=(i,j)=>i>=0&&j>=0&&i<X.length-1&&j<Z.length-1&&inTrench((X[i]+X[i+1])/2,(Z[j]+Z[j+1])/2);
+  for(let i=0;i<X.length-1;i++)for(let j=0;j<Z.length-1;j++){ const a=X[i],b=X[i+1],c=Z[j],d=Z[j+1],t=inn(i,j),y=t?D:0,k=t?2:40;
+    (t?low:top).push([[a,y,d],[b,y,d],[b,y,c],[a,y,c],[0,1,0],[a/k,-d/k,b/k,-d/k,b/k,-c/k,a/k,-c/k]]);
+    if(!t) continue; const w=(p,q,n)=>{const l=Math.hypot(q[0]-p[0],q[1]-p[1])/2; wal.push([[p[0],D,p[1]],[q[0],D,q[1]],[q[0],0,q[1]],[p[0],0,p[1]],n,[0,0,l,0,l,.75,0,.75]]);};
+    if(!inn(i-1,j)) w([a,d],[a,c],[1,0,0]); if(!inn(i+1,j)) w([b,c],[b,d],[-1,0,0]); if(!inn(i,j-1)) w([a,c],[b,c],[0,0,1]); if(!inn(i,j+1)) w([b,d],[a,d],[0,0,-1]); }
+  const plank=tex(256,(g,n)=>{ for(let i=0;i<4;i++){ g.fillStyle=['#9a7348','#8b6740','#a37b4e','#86623c'][i]; g.fillRect(0,i*64,n,64); g.fillStyle='#4d371f'; g.fillRect(0,i*64,n,4); } g.fillStyle='#5e4527'; g.fillRect(0,0,14,n); });
+  quads(new THREE.MeshLambertMaterial({map:gt}),top); quads(new THREE.MeshLambertMaterial({map:plank,color:0xb8a48c,side:THREE.DoubleSide}),low); quads(new THREE.MeshLambertMaterial({map:plank,side:THREE.DoubleSide,emissive:0x2a1c0e}),wal); }
+const flat=(w,l,col,x,z,y)=>{ const m=new THREE.Mesh(new THREE.PlaneGeometry(w,l),new THREE.MeshLambertMaterial({color:col,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4})); m.rotation.x=-Math.PI/2; m.position.set(x,y,z); m.receiveShadow=true; scene.add(m); return m; };
+flat(3000,7,0x7d7565,0,-130,.03); flat(7,3000,0x7d7565,-60,0,.02);
+flat(3,3,0x10243c,0,0,.012); flat(2.4,2.4,0xe8e2cc,0,0,.02);
+const bt = tex(256,(g,n)=>{ g.fillStyle='#fff'; g.fillRect(0,0,n,n); g.strokeStyle='#8a94a0'; g.lineWidth=8; g.strokeRect(0,0,n,n); g.strokeStyle='#d5d9dd'; g.lineWidth=2; g.strokeRect(n/2,0,n,n/2); g.strokeRect(0,n/2,n/2,n); });
+const mats={};
+for (const b of boxes) {
+  const s=[0,1,2].map(i=>b.max[i]-b.min[i]), g=new THREE.BoxGeometry(...s), uv=g.attributes.uv, dims=[[s[2],s[1]],[s[2],s[1]],[s[0],s[2]],[s[0],s[2]],[s[0],s[1]],[s[0],s[1]]];
+  for(let f=0;f<6;f++)for(let v=0;v<4;v++){const i=f*4+v; uv.setXY(i,uv.getX(i)*Math.max(1,Math.round(dims[f][0]/2)),uv.getY(i)*Math.max(1,Math.round(dims[f][1]/2)));}
+  const m=new THREE.Mesh(g,mats[b.col]??=new THREE.MeshLambertMaterial({color:b.col,map:bt}));
+  m.position.set(...[0,1,2].map(i=>(b.max[i]+b.min[i])/2)); m.castShadow=m.receiveShadow=true; scene.add(m);
+}
+for (const q of TRENCH.roofs) for (const [x,z] of [[q[0]+.2,q[1]+.2],[q[2]-.2,q[1]+.2],[q[0]+.2,q[3]-.2],[q[2]-.2,q[3]-.2]]) { const m=new THREE.Mesh(new THREE.BoxGeometry(.22,.42,.22),new THREE.MeshLambertMaterial({color:0x5e4527})); m.position.set(x,.2,z); scene.add(m); }
+for (const [x,z,n,c] of landmarks) { // большие номера на башнях
+  const t=tex(256,(g,s)=>{g.fillStyle=c===COL.white?'#10243c':'#fff';g.font='900 230px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(n,s/2,s/2+12);});
+  for(let k=0;k<4;k++){const p=new THREE.Mesh(new THREE.PlaneGeometry(11,11),new THREE.MeshBasicMaterial({map:t,transparent:true}));const a=k*Math.PI/2;p.position.set(x+Math.sin(a)*7.15,29,z+Math.cos(a)*7.15);p.rotation.y=a;scene.add(p);}
+}
+{ const g=new THREE.BoxGeometry(1,1,1), m=new THREE.MeshBasicMaterial({color:0xffffff,fog:false,transparent:true,opacity:.9}); // кубические облака
+  const im=new THREE.InstancedMesh(g,m,78),o=new THREE.Object3D(); let s=99,k=0; const R=()=>(s=(s*16807)%2147483647)/2147483647;
+  for(let i=0;i<26;i++){const x=(R()-.5)*1500,z=(R()-.5)*1500,y=150+R()*90;for(let j=0;j<3;j++){o.position.set(x+(j-1)*26,y+R()*6,z+(R()-.5)*20);o.scale.set(30+R()*25,8+R()*8,24+R()*20);o.updateMatrix();im.setMatrixAt(k++,o.matrix);}} scene.add(im); }
+
+// ---------- модель дрона ----------
+const model=new THREE.Group(); scene.add(model); let props=[], hung=[];
+function grenade(){ const g=new THREE.Group(), M=c=>new THREE.MeshLambertMaterial({color:c});
+  const b=new THREE.Mesh(new THREE.SphereGeometry(.026,12,10).scale(1,1.35,1),M(0x4c6b3a)), t=new THREE.Mesh(new THREE.CylinderGeometry(.008,.016,.045,8),M(0xe0402f)); t.position.y=.05; g.add(b,t);
+  for(let i=0;i<2;i++){const f=new THREE.Mesh(new THREE.BoxGeometry(.05,.022,.002),M(0xe0402f));f.position.y=.066;f.rotation.y=i*Math.PI/2;g.add(f);} return g; }
+function buildModel() {
+  model.clear(); props=[]; const c=drone.c, k=c.a/.08;
+  const add=(g,col,x,y,z,ry=0)=>{const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:col}));m.position.set(x*k,y*k,z*k);m.rotation.y=ry;m.scale.setScalar(k);model.add(m);return m;};
+  add(new THREE.BoxGeometry(.036,.022,.11),0x26303a,0,.002,.012); add(new THREE.BoxGeometry(.032,.024,.075),0xffd23f,0,.026,.025);
+  add(new THREE.BoxGeometry(.02,.02,.012),0x111111,0,.022,-.05);
+  for(const a of [1,-1]) add(new THREE.BoxGeometry(.012,.006,.226),0x15191d,0,-.004,0,a*Math.PI/4);
+  if(drone.type==='heavy') add(new THREE.BoxGeometry(.03,.03,.07),0x7b5a3a,0,-.024,.01);
+  hung=[]; for(let i=0;i<drone.c.drop;i++){ const g=grenade(); g.position.set((i%2?1:-1)*.045,-.055,(i<2?-1:1)*.06); model.add(g); hung.push(g); }
+  for(const [x,z] of drone.arms){ add(new THREE.CylinderGeometry(.012,.012,.02,10),0xe0402f,x/k,.004,z/k);
+    const p=new THREE.Group();p.position.set(x,.017*k,z);
+    p.add(new THREE.Mesh(new THREE.CircleGeometry(c.R,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x202830,transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false})));
+    for(let i=0;i<3;i++){const b=new THREE.Mesh(new THREE.BoxGeometry(c.R,.001,.011*k).translate(c.R/2,0,0),new THREE.MeshBasicMaterial({color:0x202830,transparent:true,opacity:.4}));b.rotation.y=i*2.094;p.add(b);}
+    model.add(p);props.push(p);}
+}
+const blob=flat(1,1,0x000000,0,0,.035); blob.material=new THREE.MeshBasicMaterial({transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8,map:tex(64,(g,n)=>{const r=g.createRadialGradient(32,32,2,32,32,31);r.addColorStop(0,'#000a');r.addColorStop(1,'#0000');g.fillStyle=r;g.fillRect(0,0,n,n);})});
+
+// ---------- мишени, гранаты, взрывы ----------
+const bull=tex(256,(g,n)=>{g.clearRect(0,0,n,n);['#e0402f','#fff','#e0402f','#fff','#e0402f'].forEach((c,i)=>{g.fillStyle=c;g.beginPath();g.arc(128,128,126-i*25,0,7);g.fill();});});
+for(const [x,z] of targets){ const m=flat(8,8,0xffffff,x,z,.03); m.material.map=bull; m.material.transparent=true; }
+const ring=new THREE.Mesh(new THREE.RingGeometry(.75,1,40).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.95,side:THREE.DoubleSide,depthTest:false})); ring.renderOrder=5; ring.visible=false; scene.add(ring);
+const dot=new THREE.Mesh(new THREE.CircleGeometry(.18,16).rotateX(-Math.PI/2),ring.material); ring.add(dot);
+const bombs=[], booms=[], smokeT=tex(64,(g)=>{const r=g.createRadialGradient(32,32,2,32,32,31);r.addColorStop(0,'#ffff');r.addColorStop(1,'#fff0');g.fillStyle=r;g.fillRect(0,0,64,64);});
+let hitT=0;
+function drop(){ if(!drone.c.drop){ say('У этого дрона нет сброса. Нажми 3'); return; }
+  if(drone.touch){ say('Сначала взлети'); return; }
+  const b=dropBomb(drone); if(!b){ say('Гранат нет: сядь на старт или нажми R'); return; }
+  b.mesh=grenade(); scene.add(b.mesh); bombs.push(b); click(); }
+function say(t){ $('hit').textContent=t; hitT=2.5; }
+function boom(p,fight){
+  const g=new THREE.Group(); g.position.set(...p); scene.add(g); const parts=[];
+  const flash=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),new THREE.MeshBasicMaterial({color:0xfff0b0,transparent:true,depthWrite:false,fog:false})); g.add(flash);
+  for(let i=0;i<16;i++){ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:i<5?0xf28c28:i%2?0x55504a:0x8a7d62,transparent:true,depthWrite:false})); const a=Math.random()*6.3,u=Math.random();
+    parts.push({m:s,v:[Math.cos(a)*(2+3*u),2+5*Math.random(),Math.sin(a)*(2+3*u)],s:1}); g.add(s); }
+  for(let i=0;i<18;i++){ const m=new THREE.Mesh(new THREE.BoxGeometry(.16,.16,.16),new THREE.MeshLambertMaterial({color:i%3?0x8a6d33:0x3c3020})); const a=Math.random()*6.3,u=3+Math.random()*7;
+    parts.push({m,v:[Math.cos(a)*u,5+Math.random()*9,Math.sin(a)*u],s:0}); g.add(m); }
+  booms.push({g,flash,parts,t:0});
+  if(p[1]-groundAt(p[0],p[2])<.3){ const c=flat(3.4,3.4,0x000000,p[0],p[2],groundAt(p[0],p[2])+.04); c.material=new THREE.MeshBasicMaterial({map:blob.material.map,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-10}); scars.push(c); if(scars.length>40){ const o=scars.shift(); scene.remove(o); o.geometry.dispose(); o.material.dispose(); } }
+  if(fight) return;
+  // взрывная волна
+  const d=[0,1,2].map(i=>drone.p[i]-p[i]), L=Math.hypot(...d)||1; if(L<3) drone.crashed=true; if(L<14) for(let i=0;i<3;i++) drone.v[i]+=d[i]/L*30/(L*L+2);
+  bang(L);
+  const r=Math.min(...targets.map(([x,z])=>Math.hypot(x-p[0],z-p[2]))); if(p[1]<.05&&r<15) say(r<1?'В ЯБЛОЧКО!':r<4?`ПОПАЛ: ${r.toFixed(1)} м от центра`:`Мимо на ${r.toFixed(1)} м`);
+}
+const scars=[]; let reT=0;
+function weapons(dt){
+  for(let i=bombs.length-1;i>=0;i--){ const b=bombs[i]; let left=dt,h=false; while(left>0&&!h){ const q=Math.min(left,.004); h=stepBomb(b,q,boxes,drone.wind); left-=q; }
+    b.mesh.position.set(...b.p); b.mesh.quaternion.setFromUnitVectors(UPV,v1.set(-b.v[0],-b.v[1],-b.v[2]).lerp(UPV,Math.max(0,1-b.t*2)).normalize());
+    if(h){ scene.remove(b.mesh); bombs.splice(i,1); boom(b.p); } }
+  for(let i=booms.length-1;i>=0;i--){ const e=booms[i]; e.t+=dt; e.flash.scale.setScalar(.6+e.t*22); e.flash.material.opacity=Math.max(0,1-e.t*7); e.flash.visible=e.t<.15;
+    for(const q of e.parts){ const y=e.g.position.y; if(q.s){ const k=Math.exp(-2.2*dt); q.v=[q.v[0]*k+.8*dt*2,q.v[1]*k+.6*dt,q.v[2]*k]; q.m.scale.setScalar(1.2+e.t*2.6); q.m.material.opacity=Math.max(0,.85*(1-e.t/3.2)); } else { q.v[1]-=G*dt; q.m.rotation.x+=dt*9; }
+      q.m.position.x+=q.v[0]*dt; q.m.position.z+=q.v[2]*dt; q.m.position.y+=q.v[1]*dt; if(q.m.position.y+y<.06){ q.m.position.y=.06-y; q.v=[0,0,0]; } }
+    if(e.t>3.2){ scene.remove(e.g); e.g.traverse(o=>{o.geometry&&!o.isSprite&&o.geometry.dispose();o.material?.dispose();}); booms.splice(i,1); } }
+  if(play!=='free') return;
+  // пополнение на площадке
+  if(drone.c.drop&&drone.touch&&!drone.crashed&&Math.hypot(drone.p[0],drone.p[2])<1.8&&drone.bombs<drone.c.drop){ if((reT+=dt)>.6){ reT=0; drone.bombs++; drone.setMass(); drone.soc=1; say(`Гранаты: ${drone.bombs}`); } } else reT=0;
+  if(hitT>0&&(hitT-=dt)<=0) $('hit').textContent='';
+  hung.forEach((g,i)=>g.visible=i<drone.bombs);
+  const P=S.aim&&drone.bombs>0&&!drone.touch&&!drone.crashed?predict(drone,boxes,drone.wind):null; ring.visible=!!P; if(P) ring.position.set(P.p[0],P.p[1]+.06,P.p[2]);
+}
+const UPV=new THREE.Vector3(0,1,0);
+
+// ---------- видеоканал: широкий объектив и помехи ----------
+const cam=new THREE.PerspectiveCamera(88,1,.03,1600), chase=new THREE.PerspectiveCamera(60,1,.05,1600), eye=new THREE.PerspectiveCamera(75,1,.03,1600);
+const RT=gl.capabilities.isWebGL2?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget, rt=new RT(8,8,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBFormat});
+const post=new THREE.ShaderMaterial({uniforms:{t:{value:rt.texture},asp:{value:1},th:{value:1},n:{value:0},time:{value:0},res:{value:1}},depthTest:false,
+  vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`varying vec2 u;uniform sampler2D t;uniform float asp,th,n,time,res;
+  float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+  void main(){vec2 p=(u*2.-1.)*vec2(asp,1.);float line=floor(u.y*300.),fr=floor(time*30.);
+  float tear=step(1.-n*.35,h(vec2(floor(u.y*24.),fr)))*n;p.x+=(h(vec2(line,fr))-.5)*(n*n*.12+tear*.25);
+  float R=sqrt(asp*asp+1.),r=length(p)/R;vec2 q=p*(r>.001?tan(r*th)/(r*tan(th)):th/tan(th));
+  vec2 s=q/vec2(asp,1.)*.5+.5;float ca=.0012+n*.006;
+  vec3 c=vec3(texture2D(t,s+vec2(ca,0.)).r,texture2D(t,s).g,texture2D(t,s-vec2(ca,0.)).b);
+  c*=1.-.32*r*r*r;float g=h(vec2(floor(u.x*420.),line)+fr*.37);
+  c=mix(c,vec3(dot(c,vec3(.3,.59,.11))),n*.7);c=mix(c,vec3(g),clamp(n*n*1.1+n*.10,0.,.95));
+  c*=1.-n*.15*mod(line,2.);gl_FragColor=vec4(c,1.);}`});
+const ps=new THREE.Scene(), pc=new THREE.Camera(), quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),post); quad.frustumCulled=false; ps.add(quad);
+function size(){ const w=innerWidth||1,h=innerHeight||1,pr=Math.min(devicePixelRatio||1,1.5),a=w/h;
+  gl.setPixelRatio(pr); gl.setSize(w,h,false); const k=Math.min(pr*1.4,2560/w); rt.setSize(w*k|0,h*k|0);
+  cam.fov=a<1?100:88; for(const c of [cam,chase,eye]){c.aspect=a;c.updateProjectionMatrix();}
+  post.uniforms.asp.value=a; post.uniforms.th.value=Math.atan(Math.tan(cam.fov*RAD/2)*Math.hypot(1,a)); }
+addEventListener('resize',size); size();
+
+// ---------- управление ----------
+const drone=new Drone(CRAFTS[S.craft]?S.craft:'racer'); buildModel();
+let mode='easy', running=false, third=false, down=false, deadT=0, flyT=0, realGas=0;
+const keys={}, st={roll:0,pitch:0,yaw:0,gas:0,mRoll:0,mPitch:0}, ms={x:0,y:0}, acc={r:0,p:0}, ks={r:0,p:0,y:0,g:0};
+const canvas=$('view');
+addEventListener('keydown',e=>{
+  if(!running) return;
+  if(/^(Arrow|Space|Key[WASDQERFCMVX]|Digit[1234]|Shift|KeyT)/.test(e.code)&&!e.ctrlKey&&!e.metaKey) e.preventDefault();
+  if(e.repeat) return; keys[e.code]=1; if(play!=='free'&&battleKey(e)) return;
+  if(e.code==='KeyR') respawn();
+  if(e.code==='KeyC') { third=!third; down=false; }
+  if(e.code==='KeyF') drop();
+  if(e.code==='KeyV') setMode(mode==='easy'?'acro':'easy');
+  if(e.code==='KeyX') { down=!down; third=false; }
+  if(/^Digit[123]$/.test(e.code)) { $('s-craft').value=['racer','heavy','bomber'][e.code[5]-1]; $('s-craft').dispatchEvent(new Event('input')); tipI=0; tipT=0; }
+  if(e.code==='KeyM') { S.vol=S.vol?0:.4; $('s-vol').value=S.vol; save(); }
+  if(e.code==='KeyQ'||e.code==='KeyE') { S.cam=clamp(S.cam+(e.code==='KeyE'?5:-5),0,50); $('s-cam').value=S.cam; save(); }
+  if(e.code==='Escape') pause();
+});
+addEventListener('keyup',e=>{keys[e.code]=0;});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=0;});
+document.addEventListener('mousemove',e=>{
+  if(!running) return; const dx=e.movementX||0, dy=-(e.movementY||0)*(S.inv?-1:1); if(Math.abs(dx)+Math.abs(dy)>600) return;
+  if(play==='inf'){ const k=.0022*S.sens*(zoom>.5?.45:1); look.y-=dx*k; look.p=clamp(look.p-(e.movementY||0)*k,-1.25,1.5); return; }
+  if(mode==='easy'){ ms.x=clamp(ms.x+dx*S.sens/420,-1,1); ms.y=clamp(ms.y+dy*S.sens/420,-1,1); }
+  else { acc.r=clamp(acc.r+dx*S.sens*.0032,-2.5,2.5); acc.p=clamp(acc.p+dy*S.sens*.0026,-2.5,2.5); }
+});
+addEventListener('wheel',e=>{ if(running) realGas=clamp(realGas-Math.sign(e.deltaY)*.04,0,1); },{passive:true});
+canvas.addEventListener('click',()=>{ if(running) lock(); });
+let locked=false, zoom=0, zoomOn=false, firing=false; const look={y:0,p:0};
+addEventListener('mousedown',e=>{ if(!running||play!=='inf') return; if(e.button===0) firing=true; if(e.button===2) zoomOn=true; if(!locked) lock(); });
+addEventListener('mouseup',e=>{ if(e.button===0) firing=false; if(e.button===2) zoomOn=false; });
+addEventListener('contextmenu',e=>{ if(running) e.preventDefault(); });
+function lock(){ try{ const p=canvas.requestPointerLock?.(); p?.catch?.(()=>{}); }catch{} }
+document.addEventListener('pointerlockchange',()=>{ const l=document.pointerLockElement===canvas; if(locked&&!l&&running) pause(); locked=l; });
+
+// геймпад или пульт
+let pads=[], padUsed=false, wiz=null;
+function readPad(){ try{ pads=[...navigator.getGamepads()].filter(Boolean); }catch{ pads=[]; }
+  const p=pads.find(p=>p.axes.length>=4); if(!p) return null;
+  // у пультов порядок каналов обычно: крен, тангаж, газ, рыскание
+  const m=S.pad?.id===p.id?S.pad.map:p.mapping==='standard'?{gas:[1,-1],yaw:[0,1],pitch:[3,-1],roll:[2,1]}:{roll:[0,1],pitch:[1,1],gas:[2,1],yaw:[3,1]};
+  const o={id:p.id,raw:p.axes}; for(const k in m){ const v=(p.axes[m[k][0]]||0)*m[k][1],a=Math.abs(v); o[k]=a<.06?0:Math.sign(v)*(a-.06)/.94; } return o; }
+const WIZ=[['gas','Держи левый стик внизу и отпусти правый, потом подними левый до упора ВВЕРХ'],['yaw','Левый стик до упора ВПРАВО'],['pitch','Правый стик до упора ВВЕРХ (от себя)'],['roll','Правый стик до упора ВПРАВО']];
+$('padset').addEventListener('click',()=>{ const p=readPad(); if(p) wiz={i:0,map:{},id:p.id,base:[...p.raw],wait:0}; });
+setInterval(()=>{ if(running) return; const p=readPad(); $('padset').hidden=!p;
+  if(!p){ wiz=null; $('padinfo').textContent='Геймпад или пульт: подключи по USB и пошевели стиком.'; return; }
+  if(!wiz){ $('padinfo').textContent='Подключено: '+p.id.slice(0,50); return; }
+  const used=Object.values(wiz.map).map(m=>m[0]);
+  if(wiz.wait){ // ждём, пока стик отпустят
+    if(--wiz.wait===0) wiz.base=[...p.raw]; $('padinfo').textContent='Есть! Верни стики в середину…'; return; }
+  $('padinfo').textContent=`${wiz.i+1} из 4. ${WIZ[wiz.i][1]}`;
+  let b=-1,bv=.5; p.raw.forEach((v,i)=>{ const d=Math.abs(v-wiz.base[i]); if(!used.includes(i)&&d>bv){b=i;bv=d;} });
+  if(b>=0&&Math.abs(p.raw[b])>.6){ wiz.map[WIZ[wiz.i][0]]=[b,Math.sign(p.raw[b]-wiz.base[b])]; wiz.i++; wiz.wait=20;
+    if(wiz.i===4){ S.pad={id:wiz.id,map:wiz.map}; save(); wiz=null; } }
+},80);
+
+function toward(v,t,r){ return v<t?Math.min(t,v+r):Math.max(t,v-r); }
+function input(dt){
+  const K=(a,b)=>(keys[a]?1:0)-(keys[b]?1:0), p=readPad();
+  if(p&&(Math.abs(p.roll)+Math.abs(p.pitch)+Math.abs(p.yaw)>.2)) padUsed=true;
+  ks.r=toward(ks.r,K('ArrowRight','ArrowLeft')*(mode==='easy'?.65:.55),dt*5); ks.p=toward(ks.p,K('ArrowUp','ArrowDown')*(mode==='easy'?.65:.55),dt*5);
+  ks.y=toward(ks.y,K('KeyD','KeyA')*(mode==='easy'?.75:.5),dt*6); const g=K('KeyW','KeyS'); ks.g=toward(ks.g,g,dt*(g?3.2:5));
+  const dz=v=>Math.abs(v)<.06?0:Math.sign(v)*(Math.abs(v)-.06)/.94, P=padUsed&&p?p:{roll:0,pitch:0,yaw:0,gas:0};
+  const easy=mode==='easy';
+  st.roll=clamp((easy?dz(ms.x):0)+ks.r+P.roll,-1,1); st.pitch=clamp((easy?dz(ms.y):0)+ks.p+P.pitch,-1,1); st.yaw=clamp(ks.y+P.yaw,-1,1);
+  if(!easy&&S.gas==='real'){ if(padUsed&&p) realGas=(p.gas+1)/2; else realGas=clamp(realGas+g*dt*.9,0,1); st.gas=realGas*2-1; }
+  else st.gas=clamp(ks.g+P.gas,-1,1);
+}
+function mouseRate(dt){ // мышь в акро: сколько повёл, на столько и повернётся
+  if(mode==='easy'){ st.mRoll=st.mPitch=0; return; }
+  const m=drone.c.maxRate*RAD; st.mRoll=clamp(acc.r*14,-m,m); st.mPitch=clamp(acc.p*14,-m,m); acc.r-=st.mRoll*dt; acc.p-=st.mPitch*dt;
+}
+function respawn(){ drone.reset(); for(const b of bombs) scene.remove(b.mesh); bombs.length=0; ms.x=ms.y=acc.r=acc.p=0; realGas=0; deadT=0; flyT=0; }
+function setMode(m){ mode=m; ms.x=ms.y=acc.r=acc.p=0; drone.vyInt=0; realGas=(drone.c.m*G/drone.c.T)**(1/drone.c.gx); tipI=0; tipT=0; }
+function go(){ audio(); running=true; $('menu').hidden=true; $('osd').hidden=false; $('resume').hidden=false; document.activeElement?.blur(); lock(); }
+function start(m){ if(play!=='free'){ endBattle(); play='free'; drone.setCraft(S.craft); respawn(); buildModel(); } setMode(m); if(drone.crashed||drone.touch) respawn(); hudMode(); go(); }
+function pause(){ running=false; for(const k in keys)keys[k]=0; $('menu').hidden=false; $('osd').hidden=true; firing=zoomOn=false; $('ttl').textContent='Пауза'; $('lead').textContent=NET.on?'Бой продолжается без тебя!':'Продолжай или начни заново.'; if(NET.on) drawLobby(); if(document.pointerLockElement) document.exitPointerLock(); }
+$('resume').addEventListener('click',go);
+$('goEasy').addEventListener('click',()=>start('easy')); $('goAcro').addEventListener('click',()=>start('acro'));
+
+// ---------- звук: вой моторов и ветер ----------
+let au=null;
+function audio(){ if(au){au.x.resume?.();return;} try{
+  const x=new (window.AudioContext||window.webkitAudioContext)(), out=x.createGain(); out.gain.value=0; out.connect(x.destination);
+  const lp=x.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600; const mg=x.createGain(), pan=x.createStereoPanner(); lp.connect(mg).connect(pan).connect(out);
+  const os=[0,1,2,3].map(()=>{const o=x.createOscillator(),g=x.createGain();o.type='sawtooth';g.gain.value=0;o.connect(g).connect(lp);o.start();return{o,g};});
+  const b=x.createBuffer(1,x.sampleRate*2,x.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const n=x.createBufferSource();n.buffer=b;n.loop=true;const f=x.createBiquadFilter();f.type='bandpass';f.frequency.value=500;f.Q.value=.5;const wg=x.createGain();wg.gain.value=0;n.connect(f).connect(wg).connect(out);n.start();
+  au={x,out,os,f,wg,buf:b,mg,pan}; }catch{ au=null; } }
+function sound(v){ if(!au) return; const t=au.x.currentTime,k=drone.c.R>.1?.45:1; au.out.gain.setTargetAtTime(running?S.vol:0,t,.05);
+  au.os.forEach((s,i)=>{const m=drone.mot[i]; s.o.frequency.setTargetAtTime((50+1600*m+i*7)*k,t,.012); s.g.gain.setTargetAtTime(.012+.075*m*m,t,.02);});
+  au.f.frequency.setTargetAtTime(300+v*35,t,.1); au.wg.gain.setTargetAtTime(deadT?.5:Math.min(.5,v*v/2500)+drone.wash*.25,t,.05); }
+
+function noiseBurst(vol,freq,len,delay){ if(!au||!S.vol) return; const x=au.x,t=x.currentTime+delay,n=x.createBufferSource(),f=x.createBiquadFilter(),g=x.createGain(); n.buffer=au.buf; f.type='lowpass'; f.frequency.setValueAtTime(freq,t); f.frequency.exponentialRampToValueAtTime(60,t+len); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+len); n.connect(f).connect(g).connect(au.out); n.start(t,Math.random()); n.stop(t+len); }
+// в бою за пехоту дрон слышно с той стороны, где он летит
+function hearing(){ if(!au) return; const t=au.x.currentTime; if(play!=='inf'||!running){ au.mg.gain.setTargetAtTime(1,t,.05); au.pan.pan.setTargetAtTime(0,t,.05); return; }
+  const e=B.eye(B.sol[me]), x=drone.p[0]-e[0], z=drone.p[2]-e[2], L=dist(e,drone.p), a=wrap(Math.atan2(-x,-z)-look.y); au.mg.gain.setTargetAtTime(B.alive?Math.min(1.4,13/(L+4)):0,t,.05); au.pan.pan.setTargetAtTime(-Math.sin(a)*.9,t,.05); au.wg.gain.setTargetAtTime(.01,t,.05); }
+const click=()=>noiseBurst(.5,3000,.06,0), bang=L=>noiseBurst(Math.min(3,60/(L+10)),1400,1.3,L/343); // звук доходит с опозданием
+
+// ---------- подсказки ----------
+let tipI=0, tipT=0;
+const spd=()=>Math.hypot(...drone.v), hs=()=>Math.hypot(drone.v[0],drone.v[2]);
+const TIPS={
+ easy:[['Зажми W и поднимись. Отпустишь — дрон зависнет сам.',()=>drone.p[1]>4],
+  ['Плавно подай мышь от себя: нос опустится, дрон полетит вперёд. Наклон виден на правом квадрате внизу экрана.',()=>hs()>8],
+  ['Теперь потяни мышь на себя, чтобы затормозить. Тормозов нет, только обратный наклон.',()=>hs()<2.5],
+  ['Разгонись и веди мышь вбок: дрон накренится и пойдёт в вираж.',()=>Math.abs(st.roll)>.3&&hs()>6],
+  ['Попробуй пролететь в оранжевые ворота перед стартом. Освоишься — жми V, это акро.',()=>false]],
+ acro:[['Зажми W, чтобы взлететь. Мышь теперь крутит дрон, и сам он не выровняется.',()=>drone.p[1]>5],
+  ['Чуть наклони нос вперёд и остановись: наклон останется. Добавляй газ, чтобы не терять высоту.',()=>hs()>10],
+  ['Поворот: крен мышью вбок, вместе с ним A или D, и немного мышь на себя.',()=>hs()>8&&Math.abs(drone.w[1])>.5],
+  ['Набери метров 20 и резко проведи мышью вбок. Будет бочка.',()=>rot(drone.q,[0,1,0])[1]<-.5],
+  ['Отлично. Если запутался, жми V: дрон выровняется.',()=>false]]};
+const BT=[['Поднимись метров на 20 и лети к мишени: она впереди, чуть правее ворот. Белое кольцо на земле показывает, куда упадёт граната.',()=>drone.p[1]>12],
+  ['Нажми X: камера посмотрит вниз. Наведи кольцо на мишень и жми F.',()=>drone.bombs<drone.c.drop],
+  ['Гранаты кончатся — сядь на стартовую площадку или нажми R.',()=>false]];
+function tips(dt){ const list=play!=='free'?FT[play]:S.craft==='bomber'&&mode==='easy'?BT:TIPS[mode], t=$('tip'), L=list[tipI]; if(!S.tips||!L){t.hidden=true;return;}
+  tipT+=dt; const last=tipI===list.length-1; if(last&&tipT>9){t.hidden=true;return;}
+  t.hidden=false; if(t.textContent!==L[0]) t.textContent=L[0]; if(tipT>1.5&&L[1]()){tipI++;tipT=0;} }
+
+// ---------- экранная графика ----------
+const sg=$('sticks').getContext('2d');
+function osd(){
+  const v=drone.volt, soc=Math.round(drone.soc*100), mm=Math.floor(flyT/60), ss=String(Math.floor(flyT%60)).padStart(2,'0');
+  const put=(id,h)=>{const e=$(id); if(e.innerHTML!==h) e.innerHTML=h;};
+  put('tl',`${v.toFixed(1)} В · ${soc}%<small>полёт ${mm}:${ss}</small>`);
+  put('tr',`${mode==='easy'?'СТАБ':'АКРО'}<small>камера ${down?'вниз':S.cam+'°'} · до старта ${Math.round(Math.hypot(drone.p[0],drone.p[2]))} м${drone.c.drop?`<br>гранаты ${drone.bombs} из ${drone.c.drop} · F`:''}</small>`);
+  put('spd',`${Math.round(spd()*3.6)}<small>км/ч</small>`); put('alt',`${Math.max(0,drone.p[1]).toFixed(1)}<small>высота, м</small>`);
+  const flipped=drone.touch&&rot(drone.q,[0,1,0])[1]<.3;
+  $('warn').textContent=drone.crashed?'РАЗБИТ':drone.soc<=0?'БАТАРЕЯ СЕЛА · R':flipped?'ПЕРЕВЕРНУЛСЯ · R':drone.wash>.35?'СРЫВ ПОТОКА: уходи вперёд':drone.soc<.15?'БАТАРЕЯ МАЛО':'';
+  $('cross').hidden=third;
+  sg.clearRect(0,0,460,208); sg.lineWidth=4;
+  const sig=mode==='easy'?[st.roll,st.pitch]:[clamp(st.roll+st.mRoll/(drone.c.maxRate*RAD),-1,1),clamp(st.pitch+st.mPitch/(drone.c.maxRate*RAD),-1,1)];
+  [[4,st.yaw,st.gas],[256,...sig]].forEach(([x,a,b])=>{ sg.fillStyle='#10243c80';sg.strokeStyle='#ffffffb0';sg.beginPath();sg.rect(x,4,200,200);sg.fill();sg.stroke();
+    sg.lineWidth=2;sg.strokeStyle='#ffffff50';sg.beginPath();sg.moveTo(x+100,4);sg.lineTo(x+100,204);sg.moveTo(x,104);sg.lineTo(x+200,104);sg.stroke();sg.lineWidth=4;
+    sg.fillStyle='#ffd23f';sg.beginPath();sg.arc(x+100+a*86,104-b*86,13,0,7);sg.fill(); });
+}
+// связь слабеет с расстоянием и за препятствиями
+function blocked(){ const a=[0,2,3], d=drone.p.map((v,i)=>v-a[i]); let n=0;
+  for(const b of boxes){ let t0=0,t1=1; for(let i=0;i<3&&t0<=t1;i++){ if(Math.abs(d[i])<1e-6){ if(a[i]<b.min[i]||a[i]>b.max[i]) t1=-1; continue; } let u=(b.min[i]-a[i])/d[i],w=(b.max[i]-a[i])/d[i]; if(u>w)[u,w]=[w,u]; t0=Math.max(t0,u); t1=Math.min(t1,w); } if(t0<=t1) n++; } return n; }
+
+// ---------- бой: картинка и нажатия. Правила живут в блоке game, здесь их нет ----------
+let me=0, trig=false, nextT=null, overT=0, diedT=0, hurtA=0, hmA=0;
+const NAMES={racer:'лёгкий',heavy:'тяжёлый',bomber:'со сбросом'};
+const FT={inf:[['Дрон прилетит через пару секунд. Красная стрелка у прицела показывает, откуда жужжит.',()=>tipT>7],
+  ['Дробовик бьёт до 25 м, сеть до 20. Пулемёт достаёт дальше, но слабее. РЭБ держи на дроне, пока он не потеряет управление.',()=>tipT>8],
+  ['Дрон пикирует? Стреляй до последнего, потом жми C. Раненые лечатся под большими навесами сзади.',()=>tipT>8],['Клавиши 1–4 меняют бойца.',()=>false]],
+ drone:[['Траншея отмечена на экране. Врежься в бойца или рядом с ним, дрон взорвётся. F подрывает вручную.',()=>tipT>8],
+  ['Сверху и сбоку от стенок взрыв слабый: целься прямо в траншею и чаще меняй курс.',()=>tipT>8],['Клавиши 1, 2, 3 выбирают следующий дрон.',()=>false]]};
+scene.add(eye);
+const L3=c=>new THREE.MeshLambertMaterial({color:c}), part=(g,w,h,l,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),L3(c));m.position.set(x,y,z);g.add(m);return m;};
+function gun(i){ const g=new THREE.Group(), c=WEAPONS[i].look, k=0x22282e;
+  if(i===0){ part(g,.05,.06,.75,k,0,0,-.3); part(g,.055,.045,.22,0x7b5a3a,0,-.045,-.38); part(g,.05,.1,.28,0x7b5a3a,0,-.04,.16); }
+  if(i===1){ part(g,.13,.13,.45,c,0,0,-.2); part(g,.18,.18,.1,k,0,0,-.45); part(g,.05,.14,.06,k,0,-.12,.02); }
+  if(i===2){ part(g,.06,.08,.55,k,0,0,-.12); part(g,.025,.025,.5,k,0,.01,-.6); part(g,.11,.13,.13,c,-.02,-.11,-.14); part(g,.05,.1,.25,k,0,-.03,.26); }
+  if(i===3){ part(g,.1,.09,.5,0xe9e5d3,0,0,-.1); for(let j=0;j<4;j++) part(g,.34-.05*j,.012,.02,k,0,.02,-.38-.1*j); part(g,.02,.02,.5,k,0,.02,-.55); part(g,.05,.14,.06,k,0,-.11,.05); }
+  return g; }
+const men=WEAPONS.map((w,i)=>{ const g=new THREE.Group(), o={g,legs:[part(g,.15,.75,.17,0x4b5a3c,-.1,.375,0),part(g,.15,.75,.17,0x4b5a3c,.1,.375,0)]}; o.top=new THREE.Group(); g.add(o.top);
+  part(o.top,.46,.6,.26,0x66764f,0,1.05,0); part(o.top,.48,.14,.28,w.look,0,1.1,0); part(o.top,.24,.24,.24,0xe0b48c,0,1.5,0); part(o.top,.3,.14,.32,w.look,0,1.64,.01);
+  o.arm=new THREE.Group(); o.arm.position.set(.12,1.28,-.1); o.top.add(o.arm); const q=gun(i); q.position.set(0,0,-.25); o.arm.add(q); part(o.arm,.1,.1,.42,0x66764f,.08,-.06,-.12);
+  o.beam=new THREE.Mesh(new THREE.ConeGeometry(4.2,34,20,1,true).rotateX(Math.PI/2).translate(0,0,-17.6),new THREE.MeshBasicMaterial({color:0xb48cff,transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false})); o.arm.add(o.beam);
+  o.gun=gun(i); o.gun.scale.setScalar(.6); o.gun.position.set(.2,-.19,-.38); eye.add(o.gun); o.kick=0; g.visible=o.gun.visible=o.beam.visible=false; scene.add(g); return o; });
+const tr=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xfff2a0})); tr.geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(400*6),3)); tr.frustumCulled=false; tr.visible=false; scene.add(tr);
+const led=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:0xff2a1a,sizeAttenuation:false,transparent:true,depthWrite:false,fog:false})); led.visible=false; scene.add(led);
+const wrapNet=new THREE.Mesh(new THREE.IcosahedronGeometry(.3,1),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); wrapNet.visible=false; scene.add(wrapNet);
+const flying=new Map(); // сети и гранаты по номеру
+function hudMode(){ const inf=play==='inf'; $('sticks').hidden=inf; $('cross').hidden=inf; $('ret').hidden=!inf; $('spd').hidden=$('alt').hidden=false; $('hear').hidden=$('mk').hidden=true; $('bt').textContent=''; $('hit').textContent=''; $('warn').textContent=''; $('hurt').style.opacity=$('hm').style.opacity=0; tipI=0; tipT=0; }
+function startBattle(side,net){ endBattle(); if(!net&&NET.on) return; play=side; third=down=false; for(const b of bombs) scene.remove(b.mesh); bombs.length=0;
+  B=net&&!NET.host?new Mirror(drone,{boxes,wind:net.wind},net.slot):new Battle(drone,{boxes,wind:+S.wind,diffInf:side==='drone'&&!net?S.diff:'normal',diffDrone:side==='inf'&&!net?S.diff:'normal'}); me=net&&side==='inf'?net.slot:net?0:+S.role; look.y=Math.PI; look.p=.2; overT=0; diedT=0; nextT=null; ms.x=ms.y=acc.r=acc.p=0; realGas=.4;
+  men.forEach(o=>{o.dead=null;o.g.rotation.set(0,0,0);o.g.visible=true;}); hudMode(); go(); }
+function endBattle(){ B=null; men.forEach(o=>{o.g.visible=o.gun.visible=o.beam.visible=false;}); for(const m of flying.values()) scene.remove(m); flying.clear(); tr.visible=led.visible=wrapNet.visible=ring.visible=false; drone.cut=false; $('resume').hidden=true; $('vox').textContent=''; }
+$('goInf').addEventListener('click',()=>startBattle('inf')); $('goDrone').addEventListener('click',()=>startBattle('drone'));
+function become(i){ if(!B||B.sol[i].hp<=0) return; me=i; look.y=B.sol[i].yaw; look.p=B.sol[i].pitch; diedT=0; zoomOn=firing=false; say(WEAPONS[i].role); }
+function battleKey(e){ const n=/^Digit([1-4])$/.exec(e.code)?.[1];
+  if(e.code==='KeyT'&&NET.on){ VO.enable(); return true; }
+  if(play==='inf'){ if(n&&!NET.on) become(n-1); return !/^(KeyM|Escape)$/.test(e.code); }
+  if(n){ nextT=['racer','heavy','bomber'][n-1]||nextT; say('Следующий дрон: '+(NAMES[nextT]||'любой')); return true; }
+  if(e.code==='KeyF') { trig=true; return true; } return e.code==='KeyR'; }
+function handle(e){ // события боя: звук, вспышки, надписи
+  const who=i=>WEAPONS[i]?.role, inf=play==='inf', ear=inf?B.eye(B.sol[me]):drone.p, own=inf&&e.i===me;
+  if(e.t==='shot'){ const L=dist(ear,e.p), v=own?1:9/(L+9); if(e.i===0) noiseBurst(1.6*v,2600,.28,L/343); if(e.i===1) noiseBurst(1.2*v,900,.3,L/343); if(e.i===2) noiseBurst(.7*v,3600,.09,L/343); men[e.i].kick=1;
+    if(own){ look.p+=[.03,.045,.0035][e.i]; look.y+=(Math.random()-.5)*[.012,.01,.007][e.i]; } }
+  if(e.t==='shell'&&own) click();
+  if(e.t==='boom'){ boom(e.p,true); bang(dist(ear,e.p)); }
+  if(e.t==='hit'&&inf&&e.by===me){ hmA=1; noiseBurst(.4,5000,.05,0); }
+  if(e.t==='drop'&&!inf) click();
+  if(e.t==='jammed') say(inf?'РЭБ: дрон потерял управление':'РЭБ! Управление потеряно');
+  if(e.t==='down') say(inf?(e.by<0?'Дрон упал сам':(e.by===me?'Ты сбил дрон':who(e.by)+' сбил дрон')):(e.by<0?'Дрон упал':'Сбит: '+who(e.by).toLowerCase()));
+  if(e.t==='ouch'&&inf&&e.i===me) hurtA=Math.min(1,.3+e.dmg/60);
+  if(e.t==='dead'){ const o=men[e.i]; o.dead={v:e.v,w:[Math.random()*12-6,Math.random()*8-4,Math.random()*12-6]}; if(inf&&e.i===me){ say('Тебя убили'); diedT=1.6; } else say((inf?'Погиб: ':'Минус боец: ')+who(e.i).toLowerCase()); }
+  if(e.t==='spawn'){ buildModel(); ms.x=ms.y=acc.r=acc.p=0; realGas=drone.mh**(2/drone.c.gx); if(!inf) say('Дрон: '+NAMES[e.type]); }
+  if(e.t==='over') overT=2.6; }
+function battleTick(dt){
+  const K=(a,b)=>(keys[a]?1:0)-(keys[b]?1:0), I={drone:null,inf:{}};
+  const guest=B instanceof Mirror; if(guest&&!B.N){ B.step(dt,I); if(!B.N) return; }
+  if(NET.dead){ const s=B.sol[me]; if(s){ look.y=s.yaw; look.p=s.pitch; } }
+  else if(play==='inf'){ const f=K('KeyW','KeyS'), r=K('KeyD','KeyA'), sy=Math.sin(look.y), cy=Math.cos(look.y);
+    I.inf[me]={mx:-sy*f+cy*r,mz:-cy*f-sy*r,yaw:look.y,pitch:look.p,crouch:!!keys.KeyC,sprint:!!(keys.ShiftLeft||keys.ShiftRight)&&!zoomOn,fire:firing,reload:!!keys.KeyR}; }
+  else { input(dt); if(mode==='easy') acc.r=acc.p=0; I.drone={st:{...st,mRoll:0,mPitch:0},mode,gasMode:S.gas,mr:acc.r,mp:acc.p,trigger:trig,next:nextT}; }
+  for(let l=dt;l>1e-6;){ const h=Math.min(l,1/60); l-=h; if(play==='drone'){ I.drone.mr=acc.r; I.drone.mp=acc.p; I.drone.st={...st}; } if(NET.host) gather(I); B.step(h,I); if(play==='drone'&&B.rest){ acc.r=B.rest[0]; acc.p=B.rest[1]; } if(I.drone) I.drone.trigger=false; const ev=B.events.splice(0); if(NET.host) broadcast(ev); for(const e of ev) handle(e); }
+  if(guest) tellHost(I);
+  trig=false; flyT+=dt; weapons(dt);
+  if(NET.dead&&B.sol[me].hp<=0&&diedT<=0) diedT=1.2;
+  if(diedT>0&&(diedT-=dt)<=0){ const n=B.sol.findIndex(s=>s.hp>0); if(n>=0&&NET.on){ NET.dead=true; me=n; say('Смотришь за бойцом: '+WEAPONS[n].role); } else if(n>=0) become(n); }
+  if(overT>0&&(overT-=dt)<=0){ const w=B.over, mine=w===play, k=B.sol.map((s,i)=>`${WEAPONS[i].role} ${s.kills}`).join(', '); if(NET.on){ if(NET.host) finish((w==='inf'?'Победила пехота. ':'Победил дрон. ')+'Сбили: '+k+'.'); else overT=9; return; } pause(); $('resume').hidden=true; $('ttl').textContent=mine?'Победа!':'Поражение'; $('lead').textContent=(w==='inf'?'Пехота отбилась. ':'Дрон выбил всех. ')+'Сбили: '+k+'.'; return; }
+  tips(dt); fightHud(B.snapshot(),dt); }
+function fightHud(N,dt){
+  const put=(id,h)=>{const e=$(id); if(e.innerHTML!==h) e.innerHTML=h;}, tm=Math.max(0,RULES.time-N.t), clock=`${Math.floor(tm/60)}:${String(Math.floor(tm%60)).padStart(2,'0')}`, inf=play==='inf', D=N.drone;
+  hurtA=Math.max(0,hurtA-dt*1.2); $('hurt').style.opacity=hurtA; hmA=Math.max(0,hmA-dt*5); $('hm').style.opacity=hmA;
+  const list=N.sol.map(s=>{const n=`${s.i+1} ${WEAPONS[s.i].role} ${Math.ceil(s.hp)}${slotName(s.i)?' '+esc(slotName(s.i)):''}`; return s.hp<=0?`<s>${n}</s>`:inf&&s.i===me?`<b>${n}</b>`:n;}).join('<br>');
+  if(!inf){ osd(); put('bt',`пехота, осталось ${N.sol.filter(s=>s.hp>0).length}<br>дронов ${N.left}, корпус ${Math.max(0,Math.round(D.hp/D.max*100))}%<br>${D.jam>.05?`помехи ${Math.round(D.jam*100)}%<br>`:''}до конца ${clock}`);
+    $('warn').textContent=!D.alive?(N.left>0?`Новый дрон через ${Math.ceil(Math.max(0,N.wait))}`:''):D.cut?'НЕТ СВЯЗИ':D.jam>.4?'ПОМЕХИ: УХОДИ':'';
+    const m=$('mk'), v=new THREE.Vector3(TRENCH.center[0],1,TRENCH.center[1]), L=v.distanceTo(cam.position); v.project(cam); m.hidden=third||down||v.z>1||L<28||!D.alive; if(!m.hidden){ const a=cam.aspect, th=post.uniforms.th.value, R=Math.hypot(a,1), x=v.x*a, y=v.y, l=Math.hypot(x,y)/R, q=l>1e-4?Math.atan(l*Math.tan(th))/th/l:Math.tan(th)/th; m.style.left=clamp(50+x*q/a*50,4,96)+'%'; m.style.top=clamp(50-y*q*50,12,80)+'%'; m.textContent=`▼ траншея ${Math.round(L)} м`; }
+    return; }
+  const s=N.sol[me], w=WEAPONS[me];
+  put('tl',`дронов ${N.left}<small>до конца ${clock}</small>`); put('tr',`${w.role}<small>сбито тобой ${s.kills}</small>`); put('bt','<br>'+list);
+  put('spd',`${Math.ceil(s.hp)}<small>здоровье</small>`); put('alt',w.id==='jam'?`${Math.round(s.ammo)}<small>заряд${s.hot?', перегрев':''}</small>`:`${s.ammo}/${w.mag}<small>${s.rl>0?'перезарядка':'патроны'}</small>`);
+  const near=N.bombs.some(b=>Math.hypot(b.p[0]-s.p[0],b.p[2]-s.p[2])<8); $('warn').textContent=near?'ГРАНАТА СВЕРХУ!':inDugout(s.p[0],s.p[2])&&s.hp<100&&s.hp>0?'лечишься':'';
+  const sp=w.id==='jam'?w.cone:(w.spread+s.heat*2.2)*1.7, px=Math.max(10,Math.tan(sp*RAD)/Math.tan(eye.fov*RAD/2)*innerHeight), R=$('ret'); R.style.width=R.style.height=px+'px'; R.className=s.lock?'on':'';
+  const e=[s.p[0],s.p[1]+s.h,s.p[2]], L=dist(e,D.p), a=wrap(Math.atan2(-(D.p[0]-e[0]),-(D.p[2]-e[2]))-look.y), h=$('hear'); h.hidden=!D.alive||L>95||Math.abs(a)<.35; if(!h.hidden){ h.style.transform=`rotate(${-a}rad)`; h.style.opacity=clamp(1.25-L/95,.25,1); } }
+function drawBattle(t){ if(!B||!B.snapshot()) return; const N=B.snapshot(), inf=play==='inf'&&running;
+  N.sol.forEach((s,i)=>{ const o=men[i]; o.kick*=.8;
+    if(o.dead){ const p=o.g.position, d=o.dead, h=1/60; if(running){ d.v[1]-=G*h; const nx=p.x+d.v[0]*h,nz=p.z+d.v[2]*h, y=p.y+d.v[1]*h, fl=groundAt(nx,nz)+.2; if(y<fl){ p.y=Math.max(fl,p.y>fl-.1?fl:p.y); d.v=[d.v[0]*.6,-d.v[1]*.3,d.v[2]*.6]; d.w=d.w.map(x=>x*.5); } else p.y=y; p.x=nx; p.z=nz; o.g.rotation.x+=d.w[0]*h; o.g.rotation.y+=d.w[1]*h; o.g.rotation.z+=d.w[2]*h; } o.g.visible=true; o.beam.visible=false; o.gun.visible=false; return; }
+    const own=inf&&i===me; o.g.visible=!own&&!(inf&&Math.hypot(s.p[0]-N.sol[me].p[0],s.p[2]-N.sol[me].p[2])<.75); o.g.position.set(...s.p); o.g.rotation.set(0,s.yaw,0); const c=(1.7-s.h)/.65; o.top.position.y=-c*.62; o.legs.forEach((l,k)=>{ l.scale.y=1-c*.5; l.position.y=.375*(1-c*.5); l.rotation.x=Math.sin(s.step*3.2+k*Math.PI)*.5; });
+    o.arm.rotation.x=s.pitch; o.beam.visible=s.beam&&!own; o.gun.visible=own; if(own){ o.gun.position.set(.17-zoom*.1,-.17+Math.sin(s.step*4)*.008-(s.rl>0?.14:0),-.34+o.kick*.07); o.gun.rotation.x=o.kick*.12-(s.rl>0?.5:0); } });
+  if(inf){ zoom+=((zoomOn?1:0)-zoom)*.25; const s=N.sol[me]; eye.fov=75-zoom*35; eye.updateProjectionMatrix(); eye.position.set(s.p[0],s.p[1]+(s.hp>0?s.h:.4),s.p[2]); eye.rotation.set(look.p,look.y,s.hp>0?0:1.2,'YXZ'); eye.updateMatrixWorld(); }
+  const P=tr.geometry.attributes.position; let n=0; for(const b of N.shots){ if(n>=400) break; const k=.011; P.array.set([b.p[0],b.p[1],b.p[2],b.p[0]-b.v[0]*k,b.p[1]-b.v[1]*k,b.p[2]-b.v[2]*k],n++*6); } tr.geometry.setDrawRange(0,n*2); P.needsUpdate=true; tr.visible=n>0;
+  const seen=new Set(); for(const b of N.nets){ seen.add(b.id); let m=flying.get(b.id); if(!m){ m=new THREE.Mesh(new THREE.PlaneGeometry(1.8,1.8,7,7),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); scene.add(m); flying.set(b.id,m); } m.position.set(...b.p); m.scale.setScalar(b.r); m.lookAt(b.p[0]+b.v[0],b.p[1]+b.v[1],b.p[2]+b.v[2]); }
+  for(const b of N.bombs){ seen.add(b.id); let m=flying.get(b.id); if(!m){ m=grenade(); scene.add(m); flying.set(b.id,m); } m.position.set(...b.p); }
+  for(const [id,m] of flying) if(!seen.has(id)){ scene.remove(m); flying.delete(id); }
+  led.visible=inf&&N.drone.alive&&Math.sin(t*.02)>-.6; led.position.set(...N.drone.p); led.scale.setScalar(.014);
+  wrapNet.visible=N.drone.netted; wrapNet.position.set(...N.drone.p); wrapNet.scale.setScalar(drone.c.a/.08*.7); }
+
+// ---------- СЕТЬ: комнаты, лобби, голос. Хозяин комнаты ведёт бой у себя, гости шлют нажатия ----------
+const ROLES=[['drone','Дрон'],[0,'Дробовик'],[1,'Сеткомёт'],[2,'Пулемёт'],[3,'РЭБ']], MAXP=5, PFX='fpv-poligon-';
+const roleName=r=>ROLES.find(x=>x[0]===r)?.[1]||'случайно', esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'), cleanName=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';
+const NET={on:false,host:false,peer:null,code:'',id:'',L:null,conns:new Map(),hostConn:null,slot:null,seq:0,inp:new Map(),trg:new Map(),dead:false,sendT:0,live:false,last:0};
+const slotOf=id=>NET.L?.players.find(p=>p.id===id)?.slot, slotName=i=>NET.on&&NET.L?.players.find(p=>p.slot===i)?.name||'';
+const lagged=f=>window.FPV_LAG?setTimeout(f,window.FPV_LAG):f(); // задержка только для проверки
+const out=(c,m)=>lagged(()=>{ try{ if(c?.open&&!(m.k==='s'&&c.dataChannel?.bufferedAmount>60000)) c.send(m); }catch{} });
+const all=m=>{ for(const c of NET.conns.values()) out(c,m); };
+function status(t){ $('netmsg').textContent=t; }
+const loadPeer=()=>window.Peer?Promise.resolve():new Promise((ok,no)=>{ const s=document.createElement('script'); s.src='vendor/peerjs.min.js'; s.onload=ok; s.onerror=()=>no(new Error('lib')); document.head.append(s); });
+async function openPeer(id){ await loadPeer(); return new Promise((ok,no)=>{ const o={debug:0,...(window.FPV_PEER||{})}, p=id?new Peer(id,o):new Peer(o); let done=false; const t=setTimeout(()=>{ if(!done){ done=true; p.destroy(); no(new Error('timeout')); } },15000);
+  p.on('open',()=>{ if(!done){ done=true; clearTimeout(t); ok(p); } }); p.on('error',e=>{ if(!done){ done=true; clearTimeout(t); p.destroy(); no(e); } else if(e.type==='peer-unavailable'&&!NET.L){ status('Такой комнаты нет. Попроси новую ссылку.'); leave(true); } });
+  p.on('disconnected',()=>setTimeout(()=>{ if(!p.destroyed&&NET.peer===p) try{ p.reconnect(); }catch{} },1500)); p.on('call',c=>{ if(!NET.on) return; c.answer(VO.stream()); VO.add(c); }); }); }
+const why=e=>e?.message==='lib'?'По сети можно играть только на сайте игры, на этой странице сеть закрыта.':e?.type==='browser-incompatible'?'Этот браузер не умеет в сеть. Попробуй Chrome.':'Не получилось подключиться. Проверь интернет и попробуй ещё раз.';
+function takeName(){ S.name=cleanName($('nick').value); $('nick').value=S.name; save(); return S.name; }
+async function createRoom(){ const name=takeName(); audio(); status('Создаю комнату…'); $('mk-room').disabled=true;
+  try{ const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join(''); const p=await openPeer(PFX+code);
+    Object.assign(NET,{on:true,host:true,peer:p,code,id:p.id,L:{n:1,players:[{id:p.id,name,want:null,slot:null,mic:VO.on,host:true}],live:false,diff:S.diff}}); p.on('connection',accept); try{ history.replaceState(null,'','#'+code); }catch{ location.hash=code; } showLobby(); VO.sync(); }
+  catch(e){ status(why(e)); } $('mk-room').disabled=false; }
+function accept(c){ c.on('open',()=>{ if(NET.L.players.length>=MAXP){ out(c,{k:'full'}); setTimeout(()=>c.close(),800); return; } NET.conns.set(c.peer,c); c.at=performance.now(); });
+  c.on('data',m=>{ if(!m||typeof m!=='object'||!NET.conns.has(c.peer)) return; c.at=performance.now(); const p=NET.L.players.find(p=>p.id===c.peer);
+    if(m.k==='hello'&&!p){ NET.L.players.push({id:c.peer,name:cleanName(m.name),want:null,slot:null,mic:!!m.mic,host:false}); lobby(); if(NET.live) out(c,{k:'go',slot:null}); }
+    if(!p) return; if(m.k==='role'){ claim(p,m.r); } if(m.k==='mic'){ p.mic=!!m.on; lobby(); }
+    if(m.k==='i'&&NET.live&&p.slot!==null&&(m.n>(NET.inp.get(p.slot)?.n||0))) NET.inp.set(p.slot,m); });
+  const bye=()=>{ if(NET.conns.get(c.peer)!==c) return; NET.conns.delete(c.peer); const p=NET.L?.players.find(p=>p.id===c.peer); if(!p) return; NET.L.players=NET.L.players.filter(x=>x!==p); if(p.slot!==null) NET.inp.delete(p.slot); VO.drop(c.peer); lobby(); };
+  c.on('close',bye); c.on('error',bye); c.bye=bye; }
+function claim(p,r){ if(r!==null&&!ROLES.some(x=>x[0]===r)) return; if(r!==null&&NET.L.players.some(q=>q!==p&&q.want===r)) return;
+  if(NET.live&&r!==null&&p.slot===null){ if(NET.L.players.some(q=>q.slot===r)||(r!=='drone'&&B.sol[r].hp<=0)) return; p.want=p.slot=r; p.id===NET.id?enter(r):out(NET.conns.get(p.id),{k:'go',slot:r,wind:B.wind}); } // зашёл посреди боя: занимает место компьютера
+  else if(!NET.live) p.want=r; lobby(); }
+function lobby(){ if(NET.host){ NET.L.n++; NET.L.diff=S.diff; all({k:'l',l:NET.L}); } drawLobby(); VO.sync(); }
+async function joinRoom(code){ const name=takeName(); audio(); status('Захожу в комнату…'); $('jn-room').disabled=true;
+  try{ const p=await openPeer(); const c=p.connect(PFX+code,{reliable:false,serialization:'json'}); Object.assign(NET,{on:true,host:false,peer:p,code,id:p.id,hostConn:c,L:null}); const t=setTimeout(()=>{ if(!NET.L&&NET.peer===p){ status('Хозяин комнаты не отвечает. Возможно, мешает сеть: попробуйте другой интернет или создайте комнату с другого компьютера.'); leave(true); } },15000);
+    c.on('open',()=>out(c,{k:'hello',name,mic:VO.on})); c.on('data',m=>{ if(m&&typeof m==='object') fromHost(m); }); c.on('close',()=>{ clearTimeout(t); if(NET.peer===p){ status('Комната закрыта.'); leave(true); } }); }
+  catch(e){ status(why(e)); } $('jn-room').disabled=false; }
+function fromHost(m){ NET.last=performance.now();
+  if(m.k==='full'){ status('В комнате уже пять игроков.'); leave(true); return; }
+  if(m.k==='l'&&(!NET.L||m.l.n>NET.L.n)){ const f=!NET.L; NET.L=m.l; if(f) showLobby(); drawLobby(); VO.sync(); }
+  if(m.k==='go'){ if(m.slot!==null) enter(m.slot,m.wind); }
+  if(m.k==='s'&&B instanceof Mirror) B.push(m);
+  if(m.k==='e'&&B instanceof Mirror) for(const e of m.e){ if(e.t==='spawn') continue; if(e.t==='shot') B.addShot(e); B.events.push(e); }
+  if(m.k==='end') finish(m.text); }
+function leave(quiet){ const p=NET.peer; Object.assign(NET,{on:false,host:false,peer:null,L:null,hostConn:null,slot:null,live:false,dead:false}); NET.conns.clear(); NET.inp.clear(); NET.trg.clear(); VO.clear(); setTimeout(()=>p?.destroy(),50); if(play!=='free'){ if(running) pause(); endBattle(); play='free'; drone.setCraft(S.craft); respawn(); buildModel(); hudMode(); }
+  if(!quiet){ status(''); try{ history.replaceState(null,'',location.pathname+location.search); }catch{} } $('lobby').hidden=true; $('solo').hidden=false; netForm(); }
+// ---- начало и конец боя
+function hostStart(){ if(!NET.host||NET.live) return; const P=NET.L.players, free=ROLES.map(r=>r[0]).filter(r=>!P.some(p=>p.want===r)); for(const p of P) p.slot=p.want;
+  const loose=P.filter(p=>p.want===null).sort(()=>Math.random()-.5); if(loose.length&&free[0]==='drone'){ loose[0].slot='drone'; free.shift(); loose.shift(); } free.sort(()=>Math.random()-.5); for(const p of loose) p.slot=free.shift(); // роли «случайно»: пилотом становится кто-то из них
+  NET.inp.clear(); NET.trg.clear(); NET.L.live=NET.live=true; for(const p of P) if(p.id!==NET.id) out(NET.conns.get(p.id),{k:'go',slot:p.slot,wind:+S.wind}); lobby(); enter(P.find(p=>p.id===NET.id).slot); }
+function enter(slot,wind){ if(slot!=='drone'&&![0,1,2,3].includes(slot)) return; NET.slot=slot; NET.dead=false; NET.live=true; startBattle(slot==='drone'?'drone':'inf',{slot,wind:num(wind,0,10)}); }
+function finish(text){ NET.live=false; NET.slot=null; NET.dead=false; if(NET.host){ NET.L.live=false; for(const p of NET.L.players) p.slot=null; all({k:'end',text}); lobby(); } if(running) pause(); if(play!=='free'){ endBattle(); play='free'; drone.setCraft(S.craft); respawn(); buildModel(); hudMode(); } showLobby(); $('ttl').textContent='Лобби'; $('lead').textContent=text; }
+// хозяин: добавить к своим нажатиям чужие
+function gather(I){ for(const p of NET.L.players){ if(p.slot===null||p.id===NET.id) continue; const m=NET.inp.get(p.slot); if(!m){ continue; } const q=readInput(m,p.slot,B);
+    if(p.slot==='drone'){ const g=NET.trg.get('g')||0; if(q.trig>g){ q.trigger=true; NET.trg.set('g',q.trig); } I.drone=q; } else I.inf[p.slot]=q; } return I; }
+function broadcast(ev){ if(ev.length){ const e=ev.map(x=>({...x,...(x.p?{p:x.p.map(r2)}:{}),...(x.y!==undefined?{y:r3(x.y),a:r3(x.a)}:{})})); all({k:'e',e}); } const t=performance.now(); if(t-NET.sendT>45||ev.some(e=>e.t==='over')){ NET.sendT=t; all({k:'s',...pack(B.snapshot())}); } }
+let myFire=false; // короткий клик не должен потеряться между отправками
+function tellHost(I){ const q=I.drone||I.inf[NET.slot]; if(q?.fire) myFire=true; const t=performance.now(); if(t-NET.sendT<30) return; NET.sendT=t; if(q&&!I.drone&&myFire) q.fire=true; myFire=false; out(NET.hostConn,B.message(q,++NET.seq)); }
+// раз в секунду: кто жив; вкладка хозяина в фоне продолжает вести бой
+setInterval(()=>{ if(!NET.on) return; const t=performance.now(); if(NET.host){ for(const c of [...NET.conns.values()]) if(t-(c.at||t)>15000){ c.bye?.(); c.close(); } all({k:'p'}); } else { out(NET.hostConn,{k:'p'}); if(NET.L&&NET.last&&t-NET.last>15000){ status('Связь с комнатой потеряна.'); leave(true); } } VO.sync(); },1000);
+try{ const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),33)'],{type:'text/javascript'}))); let bt=0; w.onmessage=()=>{ const t=performance.now(); if(document.hidden&&NET.on&&NET.live&&!window.HOLD){ let d=Math.min(.25,(t-bt)/1000); while(d>1e-4){ const h=Math.min(.05,d); d-=h; tick(h); if(play==='free') break; } last=t; } bt=t; }; }catch{}
+addEventListener('beforeunload',()=>NET.peer?.destroy());
+
+// ---- голос: каждый соединён с каждым напрямую, громкость считает слушатель
+const VO={on:false,mute:false,links:new Map(),mic:null,dest:null,
+  stream(){ if(!this.dest){ audio(); this.dest=au.x.createMediaStreamDestination(); this.send=au.x.createGain(); this.send.connect(this.dest); this.selfA=au.x.createAnalyser(); this.selfA.fftSize=512; this.send.connect(this.selfA); } return this.dest.stream; },
+  async enable(){ if(this.on){ this.mute=!this.mute; this.apply(); return; } try{ this.stream(); this.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); au.x.createMediaStreamSource(this.mic).connect(this.send); this.on=true; this.mute=false; this.apply(); }
+    catch(e){ $('micmsg').textContent=e.name==='NotFoundError'?'Микрофон не найден.':'Браузер не пустил к микрофону. Нажми на значок слева от адреса и разреши микрофон.'; } },
+  apply(){ this.mic?.getAudioTracks().forEach(t=>t.enabled=!this.mute); $('micmsg').textContent=''; const live=this.on&&!this.mute; if(NET.host){ const p=NET.L.players.find(p=>p.id===NET.id); if(p) p.mic=live; lobby(); } else if(NET.hostConn) out(NET.hostConn,{k:'mic',on:live}); drawLobby(); },
+  // соединиться со всеми из списка; звонит тот, у кого номер меньше
+  sync(){ if(!NET.on||!NET.L||!NET.peer||!au) return; const ids=NET.L.players.map(p=>p.id); for(const id of [...this.links.keys()]) if(!ids.includes(id)) this.drop(id); const t=performance.now();
+    for(const id of ids) if(id!==NET.id&&NET.id<id){ const l=this.links.get(id); if(!l||(!l.gain&&t-l.at>9000)||l.dead){ if(l) this.drop(id); try{ const c=NET.peer.call(id,this.stream()); if(c) this.add(c); }catch{} } } },
+  add(c){ const old=this.links.get(c.peer); if(old&&old.call!==c) this.drop(c.peer); const l={call:c,at:performance.now()}; this.links.set(c.peer,l);
+    c.on('stream',s=>{ if(l.gain||this.links.get(c.peer)!==l) return; l.el=new Audio(); l.el.muted=true; l.el.srcObject=s; l.el.play().catch(()=>{}); // Chrome отдаёт звук в WebAudio только так
+      const x=au.x; l.src=x.createMediaStreamSource(s); l.gain=x.createGain(); l.gain.gain.value=0; l.lp=x.createBiquadFilter(); l.lp.type='lowpass'; l.lp.frequency.value=9000; l.pan=x.createStereoPanner(); l.an=x.createAnalyser(); l.an.fftSize=512; l.src.connect(l.an); l.src.connect(l.lp).connect(l.gain).connect(l.pan).connect(x.destination); });
+    c.on('close',()=>{ l.dead=true; }); c.on('error',()=>{ l.dead=true; }); },
+  drop(id){ const l=this.links.get(id); if(!l) return; this.links.delete(id); try{ l.gain?.disconnect(); l.pan?.disconnect(); l.src?.disconnect(); if(l.el) l.el.srcObject=null; l.call.close(); }catch{} },
+  clear(){ for(const id of [...this.links.keys()]) this.drop(id); },
+  level(an){ if(!an) return 0; const a=this.tmp??=new Uint8Array(512); an.getByteTimeDomainData(a); let s=0; for(const v of a) s+=(v-128)**2; return Math.sqrt(s/512); },
+  // громкость голоса id для меня: [громкость, частота среза, сторона]
+  mixOf(id){ const p=NET.L?.players.find(p=>p.id===id); if(!p) return [0,9000,0]; if(!NET.live||NET.slot===null) return NET.live&&p.slot!==null?[0,9000,0]:[1,12000,0]; // лобби: все слышат всех
+    if(p.slot===null||p.slot==='drone'||NET.slot==='drone') return [0,9000,0]; const s=B?.sol?.[p.slot], m=B?.sol?.[me]; if(!s||!m) return [0,9000,0]; if(s.hp<=0) return [NET.dead?.8:0,9000,0]; // павшие говорят только между собой
+    return voiceMix(m.p,s.p,look.y); },
+  update(){ if(!au||!NET.on) return; const t=au.x.currentTime; for(const [id,l] of this.links) if(l.gain){ const [g,f,p]=this.mixOf(id); l.vol=g; l.gain.gain.setTargetAtTime(g*S.voice,t,.08); l.lp.frequency.setTargetAtTime(f,t,.1); l.pan.pan.setTargetAtTime(p,t,.08); l.talk=this.level(l.an)>3; } this.talk=this.on&&!this.mute&&this.level(this.selfA)>3; } };
+// рядом (до 3 м) слышно полностью, дальше тише и глуше, за 25 м не слышно
+function voiceMix(a,b,yaw){ const x=b[0]-a[0], z=b[2]-a[2], L=Math.hypot(x,z), k=clamp((L-3)/22,0,1); return [(1-k)**2, 9000-7800*k, -Math.sin(wrap(Math.atan2(-x,-z)-yaw))*Math.min(.8,L/4)]; }
+
+// ---- лобби на экране
+function netForm(){ const c=/^#([a-z0-9]{4,12})$/.exec(location.hash)?.[1]; $('jn-room').hidden=!c; $('mk-room').className=c?'':'main'; $('mk-room').textContent=c?'Создать свою комнату':'Создать комнату'; $('netlead').textContent=c?'Тебя позвали в игру. Впиши имя и заходи.':'Создай комнату и кинь друзьям ссылку. До пяти человек, пустые места займёт компьютер.'; return c; }
+function showLobby(){ status(''); $('solo').hidden=true; $('lobby').hidden=false; $('ttl').textContent='Лобби'; $('lead').textContent='Выбирайте роли. В лобби все слышат друг друга.'; drawLobby(); }
+function drawLobby(){ const L=NET.L; if(!L) return; const box=$('plist'); box.textContent=''; for(const p of L.players){ const r=document.createElement('div'); r.className='pl'; r.dataset.id=p.id; const n=document.createElement('b'), w=document.createElement('span'); n.textContent=p.name+(p.id===NET.id?' (ты)':'')+(p.host?', хозяин':''); w.textContent=(p.mic?'':'без микрофона · ')+(L.live?(p.slot===null?'ждёт':roleName(p.slot)):roleName(p.want)); r.append(n,w); box.append(r); }
+  const mine=L.players.find(p=>p.id===NET.id); for(const b of $('roles').children){ const r=b.dataset.r==='null'?null:b.dataset.r==='drone'?'drone':+b.dataset.r, own=r!==null&&L.players.find(p=>p.id!==NET.id&&(L.live?p.slot:p.want)===r); b.disabled=!!own; b.className=mine&&mine.want===r?'sel':''; }
+  $('roomlink').value=location.href.split('#')[0]+'#'+NET.code; $('hoststart').hidden=!NET.host||L.live; $('waithost').hidden=NET.host&&!L.live; $('waithost').textContent=L.live?'Бой уже идёт. Возьми свободную роль, чтобы зайти вместо компьютера.':'Бой начнёт хозяин комнаты.'; $('micbtn').textContent=!VO.on?'Включить микрофон':VO.mute?'Микрофон выключен, включить':'Микрофон работает, выключить'; $('micbtn').className=VO.on&&!VO.mute?'sel':''; }
+for(const [r,n] of [[null,'Случайно'],...ROLES]){ const b=document.createElement('button'); b.textContent=n; b.dataset.r=String(r); b.addEventListener('click',()=>{ const p=NET.L?.players.find(p=>p.id===NET.id); if(!p) return; NET.host?claim(p,r):out(NET.hostConn,{k:'role',r}); }); $('roles').append(b); }
+$('nick').value=S.name||''; $('mk-room').addEventListener('click',createRoom); $('jn-room').addEventListener('click',()=>{ const c=netForm(); if(c) joinRoom(c); }); $('hoststart').addEventListener('click',hostStart); $('leave').addEventListener('click',()=>leave()); $('micbtn').addEventListener('click',()=>VO.enable());
+$('copy').addEventListener('click',async()=>{ const i=$('roomlink'); try{ await navigator.clipboard.writeText(i.value); }catch{ i.select(); document.execCommand?.('copy'); } $('copy').textContent='Скопировано'; setTimeout(()=>$('copy').textContent='Скопировать',1500); });
+addEventListener('hashchange',()=>{ if(!NET.on) netForm(); }); netForm();
+setInterval(()=>{ if(!NET.on) return; VO.update(); if(!running) for(const r of $('plist').children) r.classList.toggle('talk',r.dataset.id===NET.id?!!VO.talk:!!VO.links.get(r.dataset.id)?.talk);
+  if(running){ const a=[]; if(VO.on) a.push(VO.mute?'микрофон выключен (T)':VO.talk?'● ты говоришь':'микрофон включён (T)'); for(const p of NET.L?.players||[]){ const l=VO.links.get(p.id); if(l?.talk&&l.vol>.03) a.push('● '+p.name); } const t=a.join('\n'); if($('vox').textContent!==t) $('vox').textContent=t; } },100);
+
+// ---------- главный цикл ----------
+const DT=.001; let last=0, left=0, noise=0, shake=0, boxHit=0; const q1=new THREE.Quaternion(), v1=new THREE.Vector3(), cp=new THREE.Vector3(2,2,3);
+function tick(dt){
+  if(play!=='free'){ if(running||NET.on) battleTick(dt); sound(spd()); if(!B||B.snapshot()) hearing(); return; }
+  if(running){
+    input(dt); left+=dt;
+    const wv=+S.wind; drone.wind[0]=wv*.8; drone.wind[2]=wv*.4;
+    const env={boxes,wind:wv};
+    while(left>=DT){ left-=DT; mouseRate(DT); const [T,sp]=pilot(drone,DT,mode,S.gas,st); drone.step(DT,T,sp,env); }
+    if(!drone.touch) flyT+=dt;
+    if(drone.crashed&&(deadT+=dt)>1.7) respawn();
+    weapons(dt); tips(dt); osd();
+  }
+  sound(spd()); hearing();
+}
+function draw(t){
+  model.position.set(...drone.p); model.quaternion.set(...drone.q);
+  props.forEach((p,i)=>{p.rotation.y+=(i%2?-1:1)*(.3+drone.mot[i]*2.1);});
+  const h=Math.max(0,drone.p[1]); blob.position.x=drone.p[0]; blob.position.z=drone.p[2]; blob.scale.setScalar(drone.c.a*5+h*.05); blob.material.opacity=1/(1+h*.06);
+  drawBattle(t); if(running&&play==='inf'){ sky.position.copy(eye.position); gl.setRenderTarget(null); gl.render(scene,eye); return; }
+  const out=!running||third; let c;
+  if(out){ c=chase;
+    if(!running){ const a=t*.00015; cp.set(drone.p[0]+Math.sin(a+.5)*.62,drone.p[1]+.3,drone.p[2]+Math.cos(a+.5)*.62); chase.position.copy(cp); chase.lookAt(...drone.p); if(innerWidth>900) chase.setViewOffset(innerWidth,innerHeight,-innerWidth*.2,0,innerWidth,innerHeight); else chase.clearViewOffset(); }
+    else { chase.clearViewOffset(); const f=rot(drone.q,[0,0,-1]),n=Math.hypot(f[0],f[2])||1,k=drone.c.a/.08; v1.set(drone.p[0]-f[0]/n*1.3*k,Math.max(.2,drone.p[1]+.5*k),drone.p[2]-f[2]/n*1.3*k); cp.distanceTo(v1)>15?cp.copy(v1):cp.lerp(v1,.2); chase.position.copy(cp); chase.lookAt(...drone.p); }
+  } else { c=cam; const k=drone.c.a/.08; v1.set(0,.034*k,-.052*k).applyQuaternion(model.quaternion); cam.position.copy(model.position).add(v1);
+    cam.quaternion.copy(model.quaternion).multiply(q1.setFromAxisAngle(v1.set(1,0,0),S.cam*RAD));
+    if(down){ const f=rot(drone.q,[0,0,-1]); cam.position.copy(model.position); cam.position.y-=.12*k; cam.quaternion.setFromEuler(new THREE.Euler(-72*RAD,Math.atan2(-f[0],-f[2]),0,'YXZ')); } } // камера вниз на подвесе, всегда ровно
+  sky.position.copy(c.position);
+  if(out){ gl.setRenderTarget(null); gl.render(scene,c); return; }
+  let n=0; if(S.noise){ const d=Math.hypot(...drone.p); n=.04+clamp((d-250)/900,0,.6)+Math.min(.22,blocked()*.09)*clamp(d/60,0,1); } if(play==='drone') n=Math.max(n,B.jam*.75,B.cut>0?.9:0); if(drone.crashed) n=1;
+  noise+=(n-noise)*(drone.crashed?.5:.1);
+  post.uniforms.n.value=noise; post.uniforms.time.value=t/1000%1000;
+  gl.setRenderTarget(rt); gl.render(scene,cam); gl.setRenderTarget(null); gl.render(ps,pc);
+}
+function frame(t){ requestAnimationFrame(frame); if(window.HOLD) return; const dt=Math.min(.05,(t-last)/1000||0); last=t; tick(dt); draw(t); }
+requestAnimationFrame(frame);
+window.FPV={NET,VO,hostStart,voiceMix,battle:()=>B,look,fire:v=>{firing=v},snap:()=>B.snapshot(),drone,drop,bombs,booms,ring,targets,view:()=>({third,down,mode}),tick,draw,start,st,S,boxes,keys,ms,acc,setMode};
+}
+</script>
+</body></html>
