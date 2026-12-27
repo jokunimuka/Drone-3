@@ -92,10 +92,11 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
   <label>Противник<select id="s-diff"><option value="easy">Слабый</option><option value="normal">Обычный</option><option value="hard">Злой</option></select></label>
   <h2>Полёт без боя</h2>
   <div class="modes free">
-    <button id="goTrain"><b>Обучение</b>Пролети 14 квадратов в небе по очереди. Нужный горит красным.</button>
+    <button id="goTrain"><b>Обучение</b>10 уроков, 100 квадратов в небе. Нужный горит красным.</button>
     <button id="goEasy"><b>Стабилизация</b>Дрон сам держит высоту.</button>
     <button id="goAcro"><b>Акро</b>Полный контроль.</button>
   </div>
+  <label>Урок<select id="s-lesson"><option value="1">1. Прямо и ровно</option><option value="2">2. Высота</option><option value="3">3. Повороты вправо</option><option value="4">4. Повороты влево</option><option value="5">5. Торможение и резкий поворот</option><option value="6">6. Змейка</option><option value="7">7. Разворот</option><option value="8">8. Подъём и спуск в повороте</option><option value="9">9. Заход на цель</option><option value="10">10. Экзамен</option></select></label>
   <label>Дрон<select id="s-craft"><option value="racer">Лёгкий, 5 дюймов</option><option value="heavy">Тяжёлый с грузом</option><option value="bomber">Со сбросом, 4 гранаты</option></select></label>
   </div>
   <details><summary>Клавиши пехоты</summary><dl class="keys">
@@ -696,12 +697,12 @@ class Mirror {
 const $ = id => document.getElementById(id);
 let play='free', B=null; // play: free полёт, inf бой за пехоту, drone бой за дрон
 // ---------- настройки ----------
-const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,role:'0',diff:'normal',voice:1,name:'',vol:.4,pad:null};
+const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,role:'0',lesson:'1',diff:'normal',voice:1,name:'',vol:.4,pad:null};
 try { const old=JSON.parse(localStorage.getItem('fpv')||'{}'); if (!old.camSet&&(old.auto||old.cam===15)) delete old.cam; // угол из старых версий: берём новый обычный
   delete old.auto; Object.assign(S, old); } catch {}
 S.camSet=true; // угол уже новый, больше не трогать
 const save = () => { try { localStorage.setItem('fpv', JSON.stringify(S)); } catch {} };
-for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','role','diff','voice']) {
+for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','role','lesson','diff','voice']) {
   const el = $('s-'+k), box = el.type==='checkbox';
   box ? el.checked=S[k] : el.value=S[k];
   el.addEventListener('input', () => {
@@ -969,33 +970,58 @@ function mark(p,text,near,side){ const m=$('mk'), v=new THREE.Vector3(...p), L=v
   m.style.left=out&&side?(c.x<0?8:92)+'%':clamp(50+x*q/a*50,4,96)+'%'; m.style.top=out&&side?'50%':clamp(50-y*q*50,12,80)+'%'; m.textContent=out&&side?(c.x<0?'◀ '+text(L):text(L)+' ▶'):text(L); }
 
 // ---------- обучение: квадраты в небе ----------
-// центр x,y,z, размер, подсказка. Сначала прямо, потом подъём, виражи вправо, спуск, змейка и заход на траншею
-const COURSE=[[0,8,-25,9,'Зажми W и поднимись до красного квадрата. Отпусти W и плавно подай мышь от себя.'],
-  [0,9,-55,9,'Держи наклон. Высоту дрон сохранит сам, W и S её поправляют.'],
-  [0,16,-90,9,'Следующий выше: добавь W, не сбавляя хода.'],
-  [18,18,-118,9,'Вираж вправо: веди мышь вправо, помогай клавишей D.'],
-  [48,17,-128,9],[75,14,-108,8,'Чуть ниже: коснись S.'],[86,10,-78,8],
-  [74,15,-46,8,'Не успеваешь повернуть? Тормози заранее: мышь на себя.'],[46,20,-30,8],[22,14,-48,8],
-  [-6,12,-30,7,'Теперь змейка влево: мышь влево и клавиша A.'],[-20,16,2,7],[-10,13,38,7],
-  [0,5,72,6,'Последний: заход на траншею. Спускайся и целься в квадрат, как в бойца.']].map(([x,y,z,size,tip])=>({p:[x,y,z],h:size/2,tip}));
-let TR=null; // {i: какой квадрат следующий, t: время, falls: падения, end: сколько осталось до итогов}
-COURSE.forEach((c,i)=>{ const a=i?COURSE[i-1].p:[0,8,0], b=(COURSE[i+1]||c).p, u=v=>{const l=Math.hypot(v[0],v[2])||1; return [v[0]/l,v[2]/l];}, d1=u([c.p[0]-a[0],0,c.p[2]-a[2]]), d2=i<COURSE.length-1?u([b[0]-c.p[0],0,b[2]-c.p[2]]):d1, n=u([d1[0]+d2[0],0,d1[1]+d2[1]]);
+// 10 уроков по 10 квадратов: s: где стартует урок, g: квадраты [x,y,z,размер], tips: подсказка перед квадратом с этим номером.
+// Шаг 50-85 м: на обычной скорости 12-15 м/с это 4-6 секунд. Полторы секунды нужно, чтобы увидеть следующий квадрат, ещё около трёх на поворот.
+const LESSONS=[
+  {name:'Прямо и ровно', s:[0,9,0], g:[[0,12,-50,12],[0,12,-100,12],[24,12,-149,12],[71,12,-186,12],[130,12,-199,12],[188,12,-184,12],[234,12,-146,12],[259,12,-91,12],[257,12,-31,12],[228,12,22,12]],
+   tips:{0:'Зажми W и поднимись до красного квадрата. Отпусти W и плавно подай мышь от себя.', 1:'Держи небольшой наклон. Высоту дрон сохранит сам.', 2:'Дальше плавный поворот: чуть мыши вбок. Если нос не успевает, помогай A или D.'}},
+  {name:'Высота', s:[206,14,-180], g:[[148,14,-167,11],[88,20,-175,11],[29,28,-171,11],[-29,22,-154,11],[-82,14,-126,11],[-140,24,-109,11],[-188,34,-73,11],[-228,24,-29,11],[-264,14,19,11],[-304,20,64,11]],
+   tips:{0:'Квадраты на разной высоте. Начинай подъём сразу после предыдущего, а не перед самим квадратом.', 3:'Вниз: коснись S и отпусти заранее, дрон опускается с запозданием.'}},
+  {name:'Повороты вправо', s:[-53,16,-7], g:[[-57,16,-71,11],[-33,16,-132,11],[17,16,-173,11],[82,16,-177,11],[135,16,-138,11],[144,16,-74,11],[101,16,-25,11],[37,16,-32,11],[11,16,-92,11],[54,16,-141,11]],
+   tips:{0:'Веди мышь вправо и доворачивай на D. С каждым квадратом поворот круче.', 5:'Наклоняйся в поворот раньше, чем долетел до квадрата.'}},
+  {name:'Повороты влево', s:[218,16,37], g:[[156,16,57,11],[108,16,101,11],[89,16,163,11],[109,16,225,11],[164,16,259,11],[228,16,245,11],[257,16,187,11],[227,16,130,11],[162,16,127,11],[132,16,185,11]],
+   tips:{0:'То же самое влево: мышь влево и A.', 5:'Смотри не на рамку, а сквозь неё, на следующий белый квадрат.'}},
+  {name:'Торможение и резкий поворот', s:[228,15,70], g:[[162,15,48,10],[141,15,109,10],[114,15,190,10],[52,15,169,10],[-28,15,142,10],[-49,15,204,10],[-76,15,284,10],[-138,15,263,10],[-218,15,236,10],[-239,15,298,10]],
+   tips:{0:'Разгоняйся на прямой, а перед квадратом гаси скорость: мышь на себя.', 1:'Сразу за квадратом поворот на 90 градусов.'}},
+  {name:'Змейка', s:[7,15,-132], g:[[28,15,-74,9.5],[71,15,-29,9.5],[64,15,33,9.5],[115,15,69,9.5],[99,15,125,9.5],[146,15,159,9.5],[120,15,211,9.5],[165,15,243,9.5],[132,15,288,9.5],[177,15,320,9.5]],
+   tips:{0:'Повороты то влево, то вправо. Перекладывай наклон сразу, как пролетел квадрат.', 4:'Не разгоняйся: ровный темп здесь быстрее рывков.'}},
+  {name:'Разворот', s:[-50,16,-79], g:[[-28,16,-141,9],[-84,16,-161,9],[-101,16,-114,9],[-123,16,-52,9],[-179,16,-72,9],[-163,16,-119,9],[-141,16,-181,9],[-195,16,-200,9],[-212,16,-155,9],[-233,16,-94,9]],
+   tips:{0:'Два поворота подряд, и ты летишь обратно. Сбавь скорость до первого из них.', 4:'Теперь то же самое в другую сторону.'}},
+  {name:'Подъём и спуск в повороте', s:[51,14,100], g:[[68,14,43,9],[123,20,18,9],[177,26,45,9],[191,32,103,9],[156,38,152,9],[96,31,156,9],[60,24,204,9],[74,17,262,9],[128,12,289,9],[183,18,265,9]],
+   tips:{0:'Поворачивай и держи W одновременно: в наклоне дрону нужно больше тяги.', 6:'Теперь вниз по спирали: наклон в другую сторону и короткие касания S.'}},
+  {name:'Заход на цель', s:[314,28,-102], g:[[259,28,-127,8.5],[234,17,-182,8.5],[192,6.5,-217,8.5],[132,18,-217,8.5],[77,28,-192,8.5],[32,16,-160,8.5],[2,6,-108,8.5],[13,18,-49,8.5],[-3,16,9,8.5],[-3,5.5,64,8]],
+   tips:{0:'Сверху вниз, потом снова вверх. Красный квадрат у земли, это твоя цель.', 2:'Выходи из снижения заранее: зажми W ещё до квадрата.', 9:'Последний перед траншеей. Целься в него, как в бойца.'}},
+  {name:'Экзамен', s:[271,16,-244], g:[[236,16,-195,8],[179,22,-185,8],[170,16,-131,8],[141,28,-81,7.5],[89,18,-111,7.5],[32,10,-143,7.5],[3,20,-93,7],[31,28,-46,7],[11,16,9,7],[11,5.5,64,7]],
+   tips:{0:'Всё вместе и без подсказок. Квадраты меньше.'}}];
+const COURSE=LESSONS.flatMap((l,L)=>l.g.map(([x,y,z,size],i)=>({p:[x,y,z],h:size/2,tip:l.tips[i],L,first:i===0,last:i===l.g.length-1})));
+// i: какой квадрат следующий; t, falls: время и падения в этом уроке; miss: падений подряд перед этим квадратом; end: пауза после урока; T, F: итог за все уроки
+let TR=null;
+const prevOf=i=>COURSE[i].first?LESSONS[COURSE[i].L].s:COURSE[i-1].p;
+COURSE.forEach((c,i)=>{ const a=prevOf(i), b=(c.last?c:COURSE[i+1]).p, u=v=>{const l=Math.hypot(v[0],v[2])||1; return [v[0]/l,v[2]/l];}, d1=u([c.p[0]-a[0],0,c.p[2]-a[2]]), d2=c.last?d1:u([b[0]-c.p[0],0,b[2]-c.p[2]]), n=u([d1[0]+d2[0],0,d1[1]+d2[1]]);
   c.n=[n[0],0,n[1]]; c.g=new THREE.Group(); c.m=new THREE.MeshBasicMaterial({transparent:true,fog:false,side:THREE.DoubleSide}); c.f=new THREE.MeshBasicMaterial({transparent:true,fog:false,side:THREE.DoubleSide,depthWrite:false,color:0xff3a20,opacity:.2});
   const bar=(w,h,x,y)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,.35),c.m); m.position.set(x,y,0); c.g.add(m);}, h=c.h, k=.45; bar(2*h+2*k,k,0,h+k/2); bar(2*h+2*k,k,0,-h-k/2); bar(k,2*h,h+k/2,0); bar(k,2*h,-h-k/2,0);
   c.fill=new THREE.Mesh(new THREE.PlaneGeometry(2*h,2*h),c.f); c.g.add(c.fill); c.g.position.set(...c.p); c.g.rotation.y=Math.atan2(n[0],n[1]); c.g.visible=false; scene.add(c.g); });
-function paintCourse(){ COURSE.forEach((c,i)=>{ const k=TR?i-TR.i:-1; c.g.visible=k>=0; c.fill.visible=k===0; c.m.color.setHex(k===0?0xff3a20:0xffffff); c.m.opacity=k===0?1:k===1?.55:.2; }); }
-function startTrain(){ start('easy'); TR={i:0,t:0,falls:0,end:0}; respawn(); hudMode(); paintCourse(); }
+// видно только три квадрата вперёд: лишние путают
+function paintCourse(){ COURSE.forEach((c,i)=>{ const k=TR&&!TR.end?i-TR.i:-1; c.g.visible=k>=0&&k<3&&c.L===COURSE[TR.i].L; c.fill.visible=k===0; c.m.color.setHex(k===0?0xff3a20:0xffffff); c.m.opacity=k===0?1:k===1?.65:.3; c.k=k===0&&TR.miss>=3?1.4:1; c.g.scale.set(c.k,c.k,1); }); }
+function startTrain(){ start('easy'); TR={T:0,F:0,n:0}; lesson(clamp((+S.lesson||1)-1,0,LESSONS.length-1)); }
+function lesson(L){ Object.assign(TR,{L,i:COURSE.findIndex(c=>c.L===L),t:0,falls:0,miss:0,end:0}); tipT=0; S.lesson=String(L+1); $('s-lesson').value=S.lesson; save(); respawn(); hudMode(); paintCourse(); say(`Урок ${L+1}: ${LESSONS[L].name}`); }
 function endTrain(){ if(!TR) return; TR=null; paintCourse(); $('bt').textContent=''; $('mk').hidden=true; }
-// упал или нажал R: продолжаешь от последнего пройденного квадрата
-function trainPlace(){ if(!TR||!TR.i||TR.i>=COURSE.length) return; const a=COURSE[TR.i-1].p, b=COURSE[TR.i].p, y=Math.atan2(-(b[0]-a[0]),-(b[2]-a[2])); drone.p=[...a]; drone.q=[0,Math.sin(y/2),0,Math.cos(y/2)]; drone.mot=drone.mot.map(()=>drone.mh); realGas=(drone.c.m*G/drone.c.T)**(1/drone.c.gx); }
+// упал или нажал R: продолжаешь от последнего пройденного квадрата. Первый урок начинается с земли
+function trainPlace(){ if(!TR||TR.i===0) return; const a=prevOf(TR.i), b=COURSE[TR.i].p, y=Math.atan2(-(b[0]-a[0]),-(b[2]-a[2])); drone.p=[...a]; drone.q=[0,Math.sin(y/2),0,Math.cos(y/2)]; drone.mot=drone.mot.map(()=>drone.mh); realGas=(drone.c.m*G/drone.c.T)**(1/drone.c.gx); }
+function trainFall(){ if(!TR||TR.end) return; TR.falls++; if(++TR.miss===3){ paintCourse(); say('Сделал квадрат побольше'); } }
 const chime=(f,at,len)=>{ if(!au||!S.vol) return; const x=au.x,t=x.currentTime+at,o=x.createOscillator(),g=x.createGain(); o.frequency.value=f; g.gain.setValueAtTime(.35,t); g.gain.exponentialRampToValueAtTime(.001,t+len); o.connect(g).connect(au.out); o.start(t); o.stop(t+len); };
 const clockOf=t=>`${Math.floor(t/60)}:${(t%60).toFixed(1).padStart(4,'0')}`;
 function train(dt,a){ // a: где дрон был шаг назад
-  if(TR.end){ if((TR.end-=dt)<=0){ const T=TR, key=mode+'-'+drone.type, was=S.best?.[key]; S.best={...S.best}; if(!was||T.t<was) S.best[key]=+T.t.toFixed(1); save(); endTrain(); pause(); $('ttl').textContent='Обучение пройдено!'; $('lead').textContent=`Время ${clockOf(T.t)}, падений: ${T.falls}. ${!was?'Это твой первый результат.':T.t<was?'Новый рекорд, прошлый был '+clockOf(was)+'.':'Рекорд пока '+clockOf(was)+'.'}`; } return; }
+  if(TR.end){ if((TR.end-=dt)>0) return; if(TR.L+1<LESSONS.length){ lesson(TR.L+1); return; }
+    const T=TR; S.lesson='1'; $('s-lesson').value='1'; save(); endTrain(); pause(); $('ttl').textContent='Экзамен сдан!'; $('lead').textContent=`Уроков за этот заход: ${T.n}, время ${clockOf(T.T)}, падений: ${T.F}. Теперь попробуй бой за дрон.`; return; }
   if(TR.i||!drone.touch) TR.t+=dt;
-  const c=COURSE[TR.i], b=drone.p, d0=(a[0]-c.p[0])*c.n[0]+(a[2]-c.p[2])*c.n[2], d1=(b[0]-c.p[0])*c.n[0]+(b[2]-c.p[2])*c.n[2];
-  if(!drone.crashed&&d0*d1<=0&&d0!==d1){ const k=d0/(d0-d1), q=[0,1,2].map(i=>a[i]+(b[i]-a[i])*k-c.p[i]); if(Math.abs(q[0]*c.n[2]-q[2]*c.n[0])<c.h&&Math.abs(q[1])<c.h){ TR.i++; tipT=0; const last=TR.i===COURSE.length; chime(last?660:880,0,.25); if(last){ chime(880,.12,.25); chime(1320,.24,.6); TR.end=1.6; say('Готово!'); } paintCourse(); } }
-  const n=COURSE[TR.i], e=$('bt'), h=`квадрат ${Math.min(TR.i+1,COURSE.length)} из ${COURSE.length}<br>время ${Math.floor(TR.t/60)}:${String(Math.floor(TR.t%60)).padStart(2,'0')}${TR.falls?`<br>падений ${TR.falls}`:''}`; if(e.innerHTML!==h) e.innerHTML=h;
+  const c=COURSE[TR.i], b=drone.p, H=c.h*c.k, d0=(a[0]-c.p[0])*c.n[0]+(a[2]-c.p[2])*c.n[2], d1=(b[0]-c.p[0])*c.n[0]+(b[2]-c.p[2])*c.n[2];
+  if(!drone.crashed&&d0*d1<=0&&d0!==d1){ const k=d0/(d0-d1), q=[0,1,2].map(i=>a[i]+(b[i]-a[i])*k-c.p[i]);
+    if(Math.abs(q[0]*c.n[2]-q[2]*c.n[0])<H&&Math.abs(q[1])<H){ tipT=0; TR.miss=0; chime(c.last?660:880,0,.25);
+      if(c.last){ chime(880,.12,.25); chime(1320,.24,.6); const key='l'+(TR.L+1)+'-'+mode+'-'+drone.type, was=S.best?.[key]; if(!was||TR.t<was) S.best={...S.best,[key]:+TR.t.toFixed(1)}; TR.T+=TR.t; TR.F+=TR.falls; TR.n++; TR.end=2.6;
+        S.lesson=String(TR.L+2>LESSONS.length?1:TR.L+2); save(); paintCourse(); $('mk').hidden=true; say(`Урок пройден: ${clockOf(TR.t)}${was&&TR.t<was?', рекорд!':was?', рекорд '+clockOf(was):''}`); return; }
+      TR.i++; paintCourse(); } }
+  const n=COURSE[TR.i], e=$('bt'), h=`урок ${TR.L+1} из ${LESSONS.length}: ${LESSONS[TR.L].name}<br>квадрат ${TR.i+1} из ${COURSE.length}<br>время ${Math.floor(TR.t/60)}:${String(Math.floor(TR.t%60)).padStart(2,'0')}${TR.falls?`<br>падений ${TR.falls}`:''}`; if(e.innerHTML!==h) e.innerHTML=h;
   if(n) mark(n.p,L=>`${Math.round(L)} м`,14,true); else $('mk').hidden=true; }
 
 // ---------- подсказки ----------
@@ -1015,7 +1041,7 @@ const TIPS={
 const BT=[['Поднимись метров на 20 и лети к мишени: она впереди, чуть правее ворот. Белое кольцо на земле показывает, куда упадёт граната.',()=>drone.p[1]>12],
   ['Нажми X: камера посмотрит вниз. Наведи кольцо на мишень и жми F.',()=>drone.bombs<drone.c.drop],
   ['Гранаты кончатся — сядь на стартовую площадку или нажми R.',()=>false]];
-function tips(dt){ if(TR){ const t=$('tip'), c=COURSE[TR.i]; tipT+=dt; t.hidden=!S.tips||!c?.tip||TR.i>0&&tipT>9; if(!t.hidden&&t.textContent!==c.tip) t.textContent=c.tip; return; }
+function tips(dt){ if(TR){ const t=$('tip'), c=COURSE[TR.i]; tipT+=dt; t.hidden=!S.tips||!!TR.end||!c?.tip||TR.i>0&&tipT>9; if(!t.hidden&&t.textContent!==c.tip) t.textContent=c.tip; return; }
   const list=play!=='free'?FT[play]:S.craft==='bomber'&&mode==='easy'?BT:TIPS[mode], t=$('tip'), L=list[tipI]; if(!S.tips||!L){t.hidden=true;return;}
   tipT+=dt; const last=tipI===list.length-1; if(last&&tipT>9){t.hidden=true;return;}
   t.hidden=false; if(t.textContent!==L[0]) t.textContent=L[0]; if(tipT>1.5&&L[1]()){tipI++;tipT=0;} }
@@ -1240,7 +1266,7 @@ function tick(dt){
     const from=[...drone.p]; while(left>=DT){ left-=DT; mouseRate(DT); const [T,sp]=pilot(drone,DT,mode,S.gas,st); drone.step(DT,T,sp,env); }
     if(!drone.touch) flyT+=dt;
     if(TR) train(dt,from); if(!running) return;
-    if(drone.crashed&&(deadT+=dt)>1.7){ if(TR) TR.falls++; respawn(); }
+    if(drone.crashed&&(deadT+=dt)>1.7){ trainFall(); respawn(); }
     weapons(dt); tips(dt); osd();
   }
   sound(); hearing();
@@ -1263,7 +1289,7 @@ function draw(t){
 }
 function frame(t){ requestAnimationFrame(frame); if(window.HOLD) return; const dt=Math.min(.05,(t-last)/1000||0); last=t; tick(dt); draw(t); }
 requestAnimationFrame(frame);
-window.FPV={COURSE,train:()=>TR,NET,VO,hostStart,voiceMix,battle:()=>B,look,fire:v=>{firing=v},snap:()=>B.snapshot(),drone,drop,bombs,booms,ring,targets,view:()=>({third,down,mode}),tick,draw,start,st,S,boxes,keys,ms,acc,setMode};
+window.FPV={COURSE,LESSONS,train:()=>TR,NET,VO,hostStart,voiceMix,battle:()=>B,look,fire:v=>{firing=v},snap:()=>B.snapshot(),drone,drop,bombs,booms,ring,targets,view:()=>({third,down,mode}),tick,draw,start,st,S,boxes,keys,ms,acc,setMode};
 }
 </script>
 </body></html>
