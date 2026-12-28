@@ -119,6 +119,7 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
     <dt>1, 2, 3</dt><dd>выбрать дрон (в бою следующий)</dd>
     <dt>V</dt><dd>стабилизация или акро</dd>
     <dt>X, C</dt><dd>камера вниз, вид со стороны</dd>
+    <dt>G</dt><dd>сменить камеру: обычная, тепловизор, приближение</dd>
     <dt>Q / E</dt><dd>угол камеры ниже / выше</dd>
     <dt>R</dt><dd>на старт (в свободном полёте)</dd>
     <dt>Горизонт</dt><dd>линия по центру показывает наклон дрона. Совпала с метками по бокам и стала зелёной: дрон ровный</dd>
@@ -140,6 +141,7 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
     <label>Чувствительность мыши<input id="s-sens" type="range" min="0.3" max="2.5" step="0.1"></label>
     <label>Ветер<select id="s-wind"><option value="0">Нет</option><option value="2">Слабый</option><option value="6">Сильный</option></select></label>
     <label>Мышь от себя — нос вверх<input id="s-inv" type="checkbox"></label>
+    <label>Тепловизор: тёплое<select id="s-pal"><option value="white">белым</option><option value="black">чёрным</option></select></label>
     <label>Метка, куда упадёт граната<input id="s-aim" type="checkbox"></label>
     <label>Подсказки в полёте<input id="s-tips" type="checkbox"></label>
     <label>Громкость голоса<input id="s-voice" type="range" min="0" max="2" step="0.1"></label>
@@ -700,12 +702,12 @@ class Mirror {
 const $ = id => document.getElementById(id);
 let play='free', B=null; // play: free полёт, inf бой за пехоту, drone бой за дрон
 // ---------- настройки ----------
-const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,role:'0',lesson:'1',diff:'normal',voice:1,name:'',vol:.4,pad:null};
+const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,role:'0',lesson:'1',camT:15,camZ:10,pal:'white',diff:'normal',voice:1,name:'',vol:.4,pad:null};
 try { const old=JSON.parse(localStorage.getItem('fpv')||'{}'); if (!old.camSet&&(old.auto||old.cam===15)) delete old.cam; // угол из старых версий: берём новый обычный
   delete old.auto; Object.assign(S, old); } catch {}
 S.camSet=true; // угол уже новый, больше не трогать
 const save = () => { try { localStorage.setItem('fpv', JSON.stringify(S)); } catch {} };
-for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','role','lesson','diff','voice']) {
+for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','role','lesson','pal','diff','voice']) {
   const el = $('s-'+k), box = el.type==='checkbox';
   box ? el.checked=S[k] : el.value=S[k];
   el.addEventListener('input', () => {
@@ -780,8 +782,9 @@ for (const [x,z,n,c] of landmarks) { // большие номера на баш�
   const t=tex(256,(g,s)=>{g.fillStyle=c===COL.white?'#10243c':'#fff';g.font='900 230px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(n,s/2,s/2+12);});
   for(let k=0;k<4;k++){const p=new THREE.Mesh(new THREE.PlaneGeometry(11,11),new THREE.MeshBasicMaterial({map:t,transparent:true}));const a=k*Math.PI/2;p.position.set(x+Math.sin(a)*7.15,29,z+Math.cos(a)*7.15);p.rotation.y=a;scene.add(p);}
 }
+let clouds;
 { const g=new THREE.BoxGeometry(1,1,1), m=new THREE.MeshBasicMaterial({color:0xffffff,fog:false,transparent:true,opacity:.9}); // кубические облака
-  const im=new THREE.InstancedMesh(g,m,78),o=new THREE.Object3D(); let s=99,k=0; const R=()=>(s=(s*16807)%2147483647)/2147483647;
+  const im=clouds=new THREE.InstancedMesh(g,m,78),o=new THREE.Object3D(); let s=99,k=0; const R=()=>(s=(s*16807)%2147483647)/2147483647;
   for(let i=0;i<26;i++){const x=(R()-.5)*1500,z=(R()-.5)*1500,y=150+R()*90;for(let j=0;j<3;j++){o.position.set(x+(j-1)*26,y+R()*6,z+(R()-.5)*20);o.scale.set(30+R()*25,8+R()*8,24+R()*20);o.updateMatrix();im.setMatrixAt(k++,o.matrix);}} scene.add(im); }
 
 // ---------- модель дрона ----------
@@ -807,7 +810,8 @@ const blob=flat(1,1,0x000000,0,0,.035); blob.material=new THREE.MeshBasicMateria
 
 // ---------- мишени, гранаты, взрывы ----------
 const bull=tex(256,(g,n)=>{g.clearRect(0,0,n,n);['#e0402f','#fff','#e0402f','#fff','#e0402f'].forEach((c,i)=>{g.fillStyle=c;g.beginPath();g.arc(128,128,126-i*25,0,7);g.fill();});});
-for(const [x,z] of targets){ const m=flat(8,8,0xffffff,x,z,.03); m.material.map=bull; m.material.transparent=true; }
+const hotTargets=[], targetHeat=new THREE.MeshBasicMaterial({color:new THREE.Color(.9,0,.9),map:bull,transparent:true,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
+for(const [x,z] of targets){ const m=flat(8,8,0xffffff,x,z,.03); m.material.map=bull; m.material.transparent=true; hotTargets.push(m); }
 const ring=new THREE.Mesh(new THREE.RingGeometry(.75,1,40).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.95,side:THREE.DoubleSide,depthTest:false})); ring.renderOrder=5; ring.visible=false; scene.add(ring);
 const dot=new THREE.Mesh(new THREE.CircleGeometry(.18,16).rotateX(-Math.PI/2),ring.material); ring.add(dot);
 const bombs=[], booms=[], smokeT=tex(64,(g)=>{const r=g.createRadialGradient(32,32,2,32,32,31);r.addColorStop(0,'#ffff');r.addColorStop(1,'#fff0');g.fillStyle=r;g.fillRect(0,0,64,64);});
@@ -854,18 +858,36 @@ const UPV=new THREE.Vector3(0,1,0);
 // ---------- видеоканал: широкий объектив ----------
 const cam=new THREE.PerspectiveCamera(88,1,.03,1600), chase=new THREE.PerspectiveCamera(60,1,.05,1600), eye=new THREE.PerspectiveCamera(75,1,.03,1600);
 const RT=gl.capabilities.isWebGL2?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget, rt=new RT(8,8,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBFormat});
-const post=new THREE.ShaderMaterial({uniforms:{t:{value:rt.texture},asp:{value:1},th:{value:1}},depthTest:false,
+const post=new THREE.ShaderMaterial({uniforms:{t:{value:rt.texture},asp:{value:1},th:{value:1},heat:{value:0}},depthTest:false,
   vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:`varying vec2 u;uniform sampler2D t;uniform float asp,th;
+  fragmentShader:`varying vec2 u;uniform sampler2D t;uniform float asp,th,heat;
   void main(){vec2 p=(u*2.-1.)*vec2(asp,1.);
   float R=sqrt(asp*asp+1.),r=length(p)/R;vec2 q=p*(r>.001?tan(r*th)/(r*tan(th)):th/tan(th));
   vec2 s=q/vec2(asp,1.)*.5+.5;float ca=.0012;
   vec3 c=vec3(texture2D(t,s+vec2(ca,0.)).r,texture2D(t,s).g,texture2D(t,s-vec2(ca,0.)).b);
+  if(heat!=0.){c=texture2D(t,s).rgb; float h=clamp(min(c.r,c.b)-c.g,0.,1.), v=mix(.08+.36*dot(c,vec3(.3,.59,.11)),.35+.65*h,smoothstep(.02,.25,h)); c=vec3(heat>0.?v:.9*(1.-v));}
   gl_FragColor=vec4(c*(1.-.32*r*r*r),1.);}`});
 const ps=new THREE.Scene(), pc=new THREE.Camera(), quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),post); quad.frustumCulled=false; ps.add(quad);
+// камеры дрона: угол обзора, а k: где в настройках лежит угол подъёма этой камеры (Q и E меняют его у каждой отдельно)
+const LENS=[{n:'обычная',fov:88,k:'cam'},{n:'тепловизор',fov:64,k:'camT'},{n:'приближение',fov:42,k:'camZ'}];
+let lens=0;
+function setLens(i){ lens=i; size(); }
+// тепловизор: тёплое рисуем пурпурным (такого цвета в мире нет), а шейдер выше превращает его в яркость. Остальное серое и тусклое
+const hotM={}, HOT=h=>hotM[h=Math.round(clamp(h,0,1)*20)/20]??=new THREE.MeshBasicMaterial({color:new THREE.Color(h,0,h),fog:false});
+function renderHeat(){
+  const undo=[], mat=(o,m)=>{ const w=o.material; undo.push(()=>{o.material=w;}); o.material=m; }, col=(m,h)=>{ const w=m.color.getHex(), f=m.fog; undo.push(()=>{m.color.setHex(w);m.fog=f;}); m.color.setRGB(h,0,h); };
+  for(const o of men) if(o.g.visible){ const k=o.dead?Math.max(.45,1-(performance.now()-(o.dead.at??=performance.now()))/40000):1; for(const [m,h] of o.heat) mat(m,HOT(m.userData.gun?Math.max(h,Math.min(1,o.kick*1.5)):h*k)); }
+  for(const e of booms){ const k=Math.max(0,1-e.t/2.6); col(e.flash.material,1); for(const q of e.parts) q.s?col(q.m.material,k):mat(q.m,HOT(k)); }
+  for(const m of hotTargets) mat(m,targetHeat);
+  col(ring.material,1); col(tr.material,1);
+  if(TR&&!TR.end){ const c=COURSE[TR.i]; col(c.m,1); col(c.f,1); }
+  const f=scene.fog.color.getHex(); sky.visible=clouds.visible=false; scene.fog.color.setHex(0x484848);
+  gl.render(scene,cam);
+  sky.visible=clouds.visible=true; scene.fog.color.setHex(f); undo.reverse().forEach(u=>u());
+}
 function size(){ const w=innerWidth||1,h=innerHeight||1,pr=Math.min(devicePixelRatio||1,1.5),a=w/h;
   gl.setPixelRatio(pr); gl.setSize(w,h,false); const k=Math.min(pr*1.4,2560/w); rt.setSize(w*k|0,h*k|0);
-  cam.fov=a<1?100:88; for(const c of [cam,chase,eye]){c.aspect=a;c.updateProjectionMatrix();}
+  cam.fov=LENS[lens].fov*(a<1?1.13:1); for(const c of [cam,chase,eye]){c.aspect=a;c.updateProjectionMatrix();}
   post.uniforms.asp.value=a; post.uniforms.th.value=Math.atan(Math.tan(cam.fov*RAD/2)*Math.hypot(1,a)); }
 addEventListener('resize',size); size();
 
@@ -876,7 +898,7 @@ const keys={}, st={roll:0,pitch:0,yaw:0,gas:0,mRoll:0,mPitch:0}, ms={x:0,y:0}, a
 const canvas=$('view');
 addEventListener('keydown',e=>{
   if(!running) return;
-  if(/^(Arrow|Space|Key[WASDQERFCMVX]|Digit[123]|Shift|KeyT)/.test(e.code)&&!e.ctrlKey&&!e.metaKey) e.preventDefault();
+  if(/^(Arrow|Space|Key[WASDQERFCMVXG]|Digit[123]|Shift|KeyT)/.test(e.code)&&!e.ctrlKey&&!e.metaKey) e.preventDefault();
   if(e.repeat) return; keys[e.code]=1; if(play!=='free'&&battleKey(e)) return;
   if(e.code==='KeyR') respawn();
   if(e.code==='KeyC') { third=!third; down=false; }
@@ -885,7 +907,8 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyX') { down=!down; third=false; }
   if(/^Digit[123]$/.test(e.code)) { $('s-craft').value=['racer','heavy','bomber'][e.code[5]-1]; $('s-craft').dispatchEvent(new Event('input')); tipI=0; tipT=0; }
   if(e.code==='KeyM') { S.vol=S.vol?0:.4; $('s-vol').value=S.vol; save(); }
-  if(e.code==='KeyQ'||e.code==='KeyE') { S.cam=clamp(S.cam+(e.code==='KeyE'?5:-5),0,50); $('s-cam').value=S.cam; save(); }
+  if(e.code==='KeyG') { setLens((lens+1)%LENS.length); third=false; say('Камера: '+LENS[lens].n); }
+  if(e.code==='KeyQ'||e.code==='KeyE') { const k=LENS[lens].k; S[k]=clamp(S[k]+(e.code==='KeyE'?5:-5),0,50); $('s-cam').value=S.cam; save(); }
   if(e.code==='Escape') pause();
 });
 addEventListener('keyup',e=>{keys[e.code]=0;});
@@ -945,7 +968,7 @@ function mouseRate(dt){ // мышь в акро: сколько повёл, на
 function respawn(){ drone.reset(); for(const b of bombs) scene.remove(b.mesh); bombs.length=0; ms.x=ms.y=acc.r=acc.p=0; realGas=0; deadT=0; flyT=0; trainPlace(); }
 function setMode(m){ mode=m; ms.x=ms.y=acc.r=acc.p=0; drone.vyInt=0; realGas=(drone.c.m*G/drone.c.T)**(1/drone.c.gx); tipI=0; tipT=0; }
 function go(){ audio(); running=true; $('menu').hidden=true; $('osd').hidden=false; $('resume').hidden=false; document.activeElement?.blur(); lock(); }
-function start(m){ endTrain(); if(play!=='free'){ endBattle(); play='free'; drone.setCraft(S.craft); respawn(); buildModel(); } setMode(m); if(drone.crashed||drone.touch) respawn(); hudMode(); go(); }
+function start(m){ endTrain(); setLens(0); if(play!=='free'){ endBattle(); play='free'; drone.setCraft(S.craft); respawn(); buildModel(); } setMode(m); if(drone.crashed||drone.touch) respawn(); hudMode(); go(); }
 function pause(){ running=false; for(const k in keys)keys[k]=0; $('menu').hidden=false; $('osd').hidden=true; firing=zoomOn=false; $('ttl').textContent='Пауза'; $('lead').textContent=NET.on?'Бой продолжается без тебя!':'Продолжай или начни заново.'; if(NET.on) drawLobby(); if(document.pointerLockElement) document.exitPointerLock(); }
 $('resume').addEventListener('click',go);
 $('goTrain').addEventListener('click',startTrain); $('goEasy').addEventListener('click',()=>start('easy')); $('goAcro').addEventListener('click',()=>start('acro'));
@@ -1067,7 +1090,7 @@ function osd(){
   const v=drone.volt, soc=Math.round(drone.soc*100), mm=Math.floor(flyT/60), ss=String(Math.floor(flyT%60)).padStart(2,'0');
   const put=(id,h)=>{const e=$(id); if(e.innerHTML!==h) e.innerHTML=h;};
   put('tl',`${v.toFixed(1)} В · ${soc}%<small>полёт ${mm}:${ss}</small>`);
-  put('tr',`${mode==='easy'?'СТАБ':'АКРО'}<small>камера ${down?'вниз':S.cam+'°'} · до старта ${Math.round(Math.hypot(drone.p[0],drone.p[2]))} м${drone.c.drop?`<br>гранаты ${drone.bombs} из ${drone.c.drop} · F`:''}</small>`);
+  put('tr',`${mode==='easy'?'СТАБ':'АКРО'}<small>${LENS[lens].n} (G)<br>камера ${down?'вниз':S[LENS[lens].k]+'°'} · до старта ${Math.round(Math.hypot(drone.p[0],drone.p[2]))} м${drone.c.drop?`<br>гранаты ${drone.bombs} из ${drone.c.drop} · F`:''}</small>`);
   put('spd',`${Math.round(spd()*3.6)}<small>км/ч</small>`); put('alt',`${Math.max(0,drone.p[1]).toFixed(1)} м<small>высота</small>`);
   const flipped=drone.touch&&rot(drone.q,[0,1,0])[1]<.3;
   $('warn').textContent=drone.crashed?'РАЗБИТ':drone.soc<=0?'БАТАРЕЯ СЕЛА · R':flipped?'ПЕРЕВЕРНУЛСЯ · R':drone.wash>.35?'СРЫВ ПОТОКА: уходи вперёд':drone.soc<.15?'БАТАРЕЯ МАЛО':'';
@@ -1086,7 +1109,8 @@ const FT={inf:[['Дрон прилетит через пару секунд. К�
   ['За пулемёт: подойди вплотную к краю траншеи и нажми X, он встанет на сошки. Высоко задрать ствол с них нельзя.',()=>tipT>8],
   ['Дрон пикирует? Стреляй до последнего, потом жми C. Раненые лечатся под большими навесами сзади.',()=>tipT>8],['Клавиши 1, 2, 3 меняют бойца.',()=>false]],
  drone:[['Траншея отмечена на экране. Врежься в бойца или рядом с ним, дрон взорвётся. F подрывает вручную.',()=>tipT>8],
-  ['Q и E меняют угол камеры.',()=>tipT>8],
+  ['G переключает камеру: обычная, тепловизор, приближение. В тепловизоре бойцы светятся.',()=>tipT>8],
+  ['Q и E меняют угол камеры, у каждой он свой.',()=>tipT>8],
   ['Сверху и сбоку от стенок взрыв слабый: целься прямо в траншею и чаще меняй курс.',()=>tipT>8],['Клавиши 1, 2, 3 выбирают следующий дрон.',()=>false]]};
 scene.add(eye);
 const L3=c=>new THREE.MeshLambertMaterial({color:c}), part=(g,w,h,l,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),L3(c));m.position.set(x,y,z);g.add(m);return m;};
@@ -1098,13 +1122,16 @@ function gun(i){ const g=new THREE.Group(), c=WEAPONS[i].look, k=0x22282e;
 const men=WEAPONS.map((w,i)=>{ const g=new THREE.Group(), o={g,legs:[part(g,.15,.75,.17,0x4b5a3c,-.1,.375,0),part(g,.15,.75,.17,0x4b5a3c,.1,.375,0)]}; o.top=new THREE.Group(); g.add(o.top);
   part(o.top,.46,.6,.26,0x66764f,0,1.05,0); part(o.top,.48,.14,.28,w.look,0,1.1,0); part(o.top,.24,.24,.24,0xe0b48c,0,1.5,0); part(o.top,.3,.14,.32,w.look,0,1.64,.01);
   o.arm=new THREE.Group(); o.arm.position.set(.12,1.28,-.1); o.top.add(o.arm); const q=gun(i); q.position.set(0,0,-.25); o.arm.add(q); part(o.arm,.1,.1,.42,0x66764f,.08,-.06,-.12);
-  o.gun=gun(i); o.gun.scale.setScalar(.6); o.gun.position.set(.2,-.19,-.38); eye.add(o.gun); o.bipods=[q.bipod,o.gun.bipod].filter(Boolean); o.kick=0; g.visible=o.gun.visible=false; scene.add(g); return o; });
+  o.gun=gun(i); o.gun.scale.setScalar(.6); o.gun.position.set(.2,-.19,-.38); eye.add(o.gun); o.bipods=[q.bipod,o.gun.bipod].filter(Boolean); o.kick=0; g.visible=o.gun.visible=false; scene.add(g);
+  // насколько тёплая каждая часть: лицо и руки ярче всего, каска и оружие холоднее
+  const [body,vest,head,helm]=o.top.children, arm=o.arm.children.at(-1); o.heat=[...o.legs.map(m=>[m,.7]),[body,.8],[vest,.65],[head,1],[helm,.55],[arm,.9]]; q.traverse(m=>{ if(m.isMesh){ m.userData.gun=true; o.heat.push([m,.3]); } });
+  return o; });
 const tr=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xfff2a0})); tr.geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(400*6),3)); tr.frustumCulled=false; tr.visible=false; scene.add(tr);
 const led=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:0xff2a1a,sizeAttenuation:false,transparent:true,depthWrite:false,fog:false})); led.visible=false; scene.add(led);
 const wrapNet=new THREE.Mesh(new THREE.IcosahedronGeometry(.3,1),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); wrapNet.visible=false; scene.add(wrapNet);
 const flying=new Map(); // сети и гранаты по номеру
 function hudMode(){ const inf=play==='inf'; $('sticks').hidden=$('hrz').hidden=inf; $('osd').classList.toggle('fly',!inf); $('cross').hidden=inf; $('ret').hidden=!inf; $('spd').hidden=$('alt').hidden=false; $('hear').hidden=$('mk').hidden=true; $('bt').textContent=''; $('hit').textContent=''; $('warn').textContent=''; $('hurt').style.opacity=$('hm').style.opacity=0; tipI=0; tipT=0; }
-function startBattle(side,net){ endTrain(); endBattle(); if(!net&&NET.on) return; play=side; third=down=false; bipod=null; for(const b of bombs) scene.remove(b.mesh); bombs.length=0;
+function startBattle(side,net){ endTrain(); endBattle(); if(!net&&NET.on) return; play=side; third=down=false; setLens(0); bipod=null; for(const b of bombs) scene.remove(b.mesh); bombs.length=0;
   B=net&&!NET.host?new Mirror(drone,{boxes,wind:net.wind},net.slot):new Battle(drone,{boxes,wind:+S.wind,diffInf:side==='drone'&&!net?S.diff:'normal',diffDrone:side==='inf'&&!net?S.diff:'normal'}); me=net&&side==='inf'?net.slot:net?0:WEAPONS[S.role]?+S.role:0; look.y=Math.PI; look.p=.2; overT=0; diedT=0; nextT=null; ms.x=ms.y=acc.r=acc.p=0; realGas=.4;
   men.forEach(o=>{o.dead=null;o.g.rotation.set(0,0,0);o.g.visible=true;}); hudMode(); go(); }
 function endBattle(){ B=null; men.forEach(o=>{o.g.visible=o.gun.visible=false;}); for(const m of flying.values()) scene.remove(m); flying.clear(); tr.visible=led.visible=wrapNet.visible=ring.visible=false; drone.cut=false; $('resume').hidden=true; $('vox').textContent=''; }
@@ -1296,15 +1323,15 @@ function draw(t){
     if(!running){ const a=t*.00015; cp.set(drone.p[0]+Math.sin(a+.5)*.62,drone.p[1]+.3,drone.p[2]+Math.cos(a+.5)*.62); chase.position.copy(cp); chase.lookAt(...drone.p); if(innerWidth>900) chase.setViewOffset(innerWidth,innerHeight,-innerWidth*.2,0,innerWidth,innerHeight); else chase.clearViewOffset(); }
     else { chase.clearViewOffset(); const f=rot(drone.q,[0,0,-1]),n=Math.hypot(f[0],f[2])||1,k=drone.c.a/.08; v1.set(drone.p[0]-f[0]/n*1.3*k,Math.max(.2,drone.p[1]+.5*k),drone.p[2]-f[2]/n*1.3*k); cp.distanceTo(v1)>15?cp.copy(v1):cp.lerp(v1,.2); chase.position.copy(cp); chase.lookAt(...drone.p); }
   } else { c=cam; const k=drone.c.a/.08; v1.set(0,.034*k,-.052*k).applyQuaternion(model.quaternion); cam.position.copy(model.position).add(v1);
-    cam.quaternion.copy(model.quaternion).multiply(q1.setFromAxisAngle(v1.set(1,0,0),S.cam*RAD));
+    cam.quaternion.copy(model.quaternion).multiply(q1.setFromAxisAngle(v1.set(1,0,0),S[LENS[lens].k]*RAD));
     if(down){ const f=rot(drone.q,[0,0,-1]); cam.position.copy(model.position); cam.position.y-=.12*k; cam.quaternion.setFromEuler(new THREE.Euler(-72*RAD,Math.atan2(-f[0],-f[2]),0,'YXZ')); } } // камера вниз на подвесе, всегда ровно
   sky.position.copy(c.position);
   if(out){ gl.setRenderTarget(null); gl.render(scene,c); return; }
-  gl.setRenderTarget(rt); gl.render(scene,cam); gl.setRenderTarget(null); gl.render(ps,pc);
+  post.uniforms.heat.value=lens===1?(S.pal==='black'?-1:1):0; gl.setRenderTarget(rt); if(lens===1) renderHeat(); else gl.render(scene,cam); gl.setRenderTarget(null); gl.render(ps,pc);
 }
 function frame(t){ requestAnimationFrame(frame); if(window.HOLD) return; const dt=Math.min(.05,(t-last)/1000||0); last=t; tick(dt); draw(t); }
 requestAnimationFrame(frame);
-window.FPV={COURSE,LESSONS,train:()=>TR,NET,VO,hostStart,voiceMix,battle:()=>B,look,fire:v=>{firing=v},snap:()=>B.snapshot(),drone,drop,bombs,booms,ring,targets,view:()=>({third,down,mode}),tick,draw,start,st,S,boxes,keys,ms,acc,setMode};
+window.FPV={COURSE,LESSONS,train:()=>TR,NET,VO,hostStart,voiceMix,battle:()=>B,look,fire:v=>{firing=v},snap:()=>B.snapshot(),drone,drop,bombs,booms,ring,targets,view:()=>({third,down,mode,lens}),setLens,tick,draw,start,st,S,boxes,keys,ms,acc,setMode};
 }
 </script>
 </body></html>
