@@ -3,7 +3,10 @@
 - leaf, bark, birch: из пакета @dgreenheck/ez-tree, лицензия MIT, Copyright (c) Daniel Greenheck.
 - man.glb: модель создана в Magnific, доработана blender/man.py.
 - arms.glb: руки для вида от первого лица, из той же модели, собирает blender/arms.py.
-- gear.glb: лёгкий дрон, винт, дробовик, пулемёт, сеткомёт, гильзы, собирает blender/gear.py.
-- shotgun_blender.glb: подробный дробовик, целиком сделан в Blender, собирает blender/shotgun.py (для сравнения, в игре пока не стоит).
-- shotgun_magnific.glb: дробовик создан в Magnific, доработан blender/shotgun_magnific.py (для сравнения, в игре пока не стоит).
+- gear.glb: лёгкий дрон, винт, гильзы, заряд и граната, собирает blender/gear.py.
+- shotgun.glb, net.glb: дробовик и сеткомёт созданы в Magnific, доработаны blender/magnific.py.
+- mg.glb, btr.glb, van.glb: пулемёт, бронемашина и буханка целиком сделаны в Blender (blender/mg.py, btr.py, van.py).
+- props.glb: тюк, навес, дом, столб, blender/props.py, часть фактур с polyhaven.com (CC0).
+- trees.glb, pine: деревья и хвоя, blender/trees.py.
+- road_c/n: worn_asphalt с polyhaven.com, CC0.
 - sfx: настоящие записи оружия из Free Firearm Sound Library (Ben Jaszczak, лицензия CC0, копия github.com/buddingmonkey/FreeFirearmsSFXLibrary), нарезает tools/sounds.py.
