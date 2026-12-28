@@ -88,7 +88,7 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
   <h2>Бой с компьютером</h2>
   <div class="modes">
     <button id="goInf"><b>За пехоту</b>Три бойца, у каждого своё оружие. Переключайся в любой момент.</button>
-    <button id="goDrone"><b>За дрон</b>Семь дронов, чтобы выбить всех троих.</button>
+    <button id="goDrone"><b>За дрон</b>Пять дронов, чтобы выбить всех троих.</button>
   </div>
   <label>Начать бойцом<select id="s-role"><option value="0">Дробовик</option><option value="1">Сеткомёт</option><option value="2">Пулемёт</option></select></label>
   <label>Противник<select id="s-diff"><option value="easy">Слабый</option><option value="normal">Обычный</option><option value="hard">Злой</option></select></label>
@@ -420,11 +420,11 @@ const WEAPONS = [
 ];
 // дроны в бою: прочность, размер цели, взрыв. Радиусы целей чуть больше настоящих, иначе попасть слишком трудно
 const FIGHT = {
-  racer:  {hp:55,  r:.24, R:5.4, max:170, ai:18},
+  racer:  {hp:55,  r:.24, R:6.8, max:180, ai:18},
   heavy:  {hp:130, r:.38, R:8.2, max:230, ai:15},
-  bomber: {hp:140, r:.34, R:6, max:155, ai:12}
+  bomber: {hp:140, r:.34, R:9, max:140, ai:12}
 };
-const RULES = {drones:7, time:300, respawn:3.5, walk:3.4, run:5.6, crouch:1.7, heal:9};
+const RULES = {drones:5, time:300, respawn:3.5, walk:3.4, run:5.6, crouch:1.7, heal:9};
 // взрыватель: шанс рвануть в воздухе от пуль; шанс при падении подбитого; при своём падении шанс растёт со скоростью удара (м/с)
 const FUSE = {air:.4, fall:.5, crash:v=>clamp(.3+v*.047,.3,.95)};
 const DIFF = {easy:{aim:1.25,react:.6,pilot:.95,miss:2,hp:.75,dmg:.7}, normal:{aim:1,react:.45,pilot:1,miss:1,hp:1.1,dmg:1}, hard:{aim:.8,react:.33,pilot:1,miss:.45,hp:1.6,dmg:1.3}}; // hp: запас прочности дрона, когда его ведёт ИИ
@@ -1201,7 +1201,7 @@ function drawBattle(t){ if(!B||!B.snapshot()) return; const N=B.snapshot(), inf=
   wrapNet.visible=N.drone.netted&&!N.drone.gone; wrapNet.position.set(...N.drone.p); wrapNet.scale.setScalar(drone.c.a/.08*.7); }
 
 // ---------- СЕТЬ: комнаты, лобби, голос. Хозяин комнаты ведёт бой у себя, гости шлют нажатия ----------
-const ROLES=[['drone','Дрон'],[0,'Дробовик'],[1,'Сеткомёт'],[2,'Пулемёт']], MAXP=4, PFX='fpv-poligon-5-';
+const ROLES=[['drone','Дрон'],[0,'Дробовик'],[1,'Сеткомёт'],[2,'Пулемёт']], MAXP=4, PFX='fpv-poligon-6-';
 const roleName=r=>ROLES.find(x=>x[0]===r)?.[1]||'случайно', esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'), cleanName=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';
 const NET={on:false,host:false,peer:null,code:'',id:'',L:null,conns:new Map(),hostConn:null,slot:null,seq:0,inp:new Map(),trg:new Map(),dead:false,sendT:0,live:false,last:0};
 const slotOf=id=>NET.L?.players.find(p=>p.id===id)?.slot, slotName=i=>NET.on&&NET.L?.players.find(p=>p.slot===i)?.name||'';
