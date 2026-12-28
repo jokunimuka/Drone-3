@@ -4,3 +4,4 @@
 - man.glb: модель создана в Magnific, доработана blender/man.py.
 - arms.glb: руки для вида от первого лица, из той же модели, собирает blender/arms.py.
 - gear.glb: лёгкий дрон, винт, дробовик, пулемёт, сеткомёт, гильзы, собирает blender/gear.py.
+- sfx: настоящие записи оружия из Free Firearm Sound Library (Ben Jaszczak, лицензия CC0, копия github.com/buddingmonkey/FreeFirearmsSFXLibrary), нарезает tools/sounds.py.
