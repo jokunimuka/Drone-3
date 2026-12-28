@@ -1029,7 +1029,7 @@ function tuft(seed,n,spread,w,bend,dry){ const R=rng(seed), P=[],N=[],C=[],I=[];
     I.push(k,k+1,k+3,k,k+3,k+2,k+2,k+3,k+5,k+2,k+5,k+4,k+4,k+5,k+6); }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,3)); g.setIndex(I); return g; }
 // карточки с травой: три снимка крест-накрест
-function cards(n,w,h){ const P=[],N=[],C=[],U=[],I=[]; for(let k=0;k<n;k++){ const a=k*Math.PI/n+.3, c=Math.cos(a)*w/2, s=Math.sin(a)*w/2, o=(k-(n-1)/2)*w*.16, v=P.length/3; for(const [e,t] of [[-1,0],[1,0],[-1,1],[1,1]]){ P.push(c*e-s*o*2/w,h*t,s*e+c*o*2/w); N.push(-s*.5,1,c*.5); const q=.62+.55*t; C.push(q,q,q); U.push(.5+e*.485,.01+t*.98); } I.push(v,v+1,v+3,v,v+3,v+2); }
+function cards(n,w,h){ const P=[],N=[],C=[],U=[],I=[]; for(let k=0;k<n;k++){ const a=k*Math.PI/n+.3, c=Math.cos(a)*w/2, s=Math.sin(a)*w/2, o=(k-(n-1)/2)*w*.16, v=P.length/3; for(const [e,t] of [[-1,0],[1,0],[-1,1],[1,1]]){ P.push(c*e-s*o*2/w,h*t,s*e+c*o*2/w); N.push(-s*.5,1,c*.5); const q=.80+.40*t; C.push(q,q,q); U.push(.5+e*.485,.01+t*.98); } I.push(v,v+1,v+3,v,v+3,v+2); }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2)); g.setIndex(I); return g; }
 // пучки вокруг камеры: узор привязан к земле, густота с карты
 function meadow(geo,n,S,high,ch,land,col,cells){ const g=new THREE.InstancedBufferGeometry(); g.index=geo.index; for(const k in geo.attributes) g.setAttribute(k,geo.attributes[k]); g.instanceCount=n; const A=new Float32Array(n*4), R=rng(7+n); for(let i=0;i<n;i++) A.set([R()*S,R()*S,R(),R()],i*4); g.setAttribute('ofs',new THREE.InstancedBufferAttribute(A,4));
@@ -1037,7 +1037,7 @@ function meadow(geo,n,S,high,ch,land,col,cells){ const g=new THREE.InstancedBuff
     q.vertexShader=q.vertexShader.replace('#include <common>',`#include <common>\nattribute vec4 ofs;uniform vec3 eyeP;uniform sampler2D land;${cards?'':WIND}\nfloat h3(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float n3(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h3(i),h3(i+vec2(1,0)),f.x),mix(h3(i+vec2(0,1)),h3(i+1.),f.x),f.y);}`).replace('#include <begin_vertex>',`vec3 transformed;{vec2 o=eyeP.xz+mod(ofs.xy-eyeP.xz+${S/2}.,${S}.)-${S/2}.;vec3 vW=vec3(o.x,0.,o.y);vec2 a=${inArea};
 float d=length(o-eyeP.xz),pt=n3(o*.55),k=texture2D(land,a).${ch};k=smoothstep(ofs.z*.75+.10,ofs.z*.75+.22,k)*(.60+.70*pt)*smoothstep(${(S/2).toFixed(1)},${(S*.3).toFixed(1)},d)*step(0.,a.x)*step(a.x,1.)*step(0.,a.y)*step(a.y,1.);
 float t=ofs.w*6.28;mat2 r=mat2(cos(t),sin(t),-sin(t),cos(t));vec3 p=position;p.xz=r*p.xz;p*=${high}*(.70+.6*fract(ofs.w*7.3));p.xz+=wind(vW)*p.y*.22;
-transformed=vec3(o.x,0.,o.y)+p*k;vColor.rgb*=${col}*(.80+.45*fract(ofs.w*13.7))*mix(vec3(.86,.95,.9),vec3(1.18,1.06,.95),n3(o*.21));${cells?`{float q=fract(ofs.w*31.7)*${cells.length}.,c=${cells.map((c,i)=>i<cells.length-1?`q<${i+1}.?${c}.:`:c+'.').join('')};vMapUv=(uv+vec2(mod(c,4.),1.-floor(c/4.)))*vec2(.25,.5);}`:''}}`);
+transformed=vec3(o.x,0.,o.y)+p*k;vColor.rgb*=${col}*(.80+.45*fract(ofs.w*13.7))*mix(vec3(.86,.95,.9),vec3(1.18,1.06,.95),n3(o*.21));${cells?`vColor.rgb*=1.;{float q=fract(ofs.w*31.7)*${cells.length}.,c=${cells.map((c,i)=>i<cells.length-1?`q<${i+1}.?${c}.:`:c+'.').join('')};vColor.rgb*=c==2.?vec3(2.0,1.75,1.5):c==1.?vec3(.62,.66,.55):vec3(1.);vMapUv=(uv+vec2(mod(c,4.),1.-floor(c/4.)))*vec2(.25,.5);}`:''}}`);
     if(!cards) q.fragmentShader=q.fragmentShader.replace('#include <lights_lambert_pars_fragment>',THRU('1.1')).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);'); }; m.customProgramCacheKey=()=>'meadow'+S+ch+col+high+cells;
   const o=new THREE.Mesh(g,m); o.frustumCulled=false; o.receiveShadow=true; scene.add(o); blades.push({o,eyeP,n}); }
 // деревья кучками по 48 м, чтобы не рисовать то, что за спиной
@@ -1064,8 +1064,8 @@ function nature(c){ if(!wild.visible) return; for(const b of blades){ b.eyeP.val
 function buildWild(){ const before=new Set(scene.children);
   const land=paintLand(4096), dirt=new THREE.MeshStandardMaterial({map:pic('dirt_c'),normalMap:pic('dirt_n',false),color:0xb9b0a4,roughness:1,side:THREE.DoubleSide}); ground(MISSION,landMat(land),dirt,dirt,4);
   flat(3000,8,0x5c5a56,0,0,.03); for(let x=-600;x<900;x+=12) flat(4,.16,0xb9b5a8,x,0,.04);
-  meadow(cards(3,.62,.60),15000,30,.50,'r',land,'vec3(1.75,1.62,1.25)',[0,1,2,1,0,3,2,1]); meadow(cards(3,1.5,.62),11000,96,.56,'r',land,'vec3(1.65,1.55,1.2)',[2,1,0,3]);
-  meadow(cards(2,.6,.5),8000,32,.36,'g',land,'vec3(1.5,1.25,.85)',[4,5,5]); meadow(crown(500,[1.6,.9,1.6],5,1,0).translate(0,.45,0),260,44,.30,'r',land,'vec3(.9)');
+  meadow(cards(3,.62,.60),24000,30,.46,'r',land,'vec3(1.45,1.55,1.15)',[0,2,3,2,0,1,2,3]); meadow(cards(3,1.5,.62),14000,96,.52,'r',land,'vec3(1.45,1.55,1.15)',[2,3,2,1]);
+  meadow(cards(2,.6,.5),8000,32,.36,'g',land,'vec3(1.25,1.35,1.55)',[4,5,5]); meadow(crown(500,[1.6,.9,1.6],5,1,0).translate(0,.45,0),260,44,.30,'r',land,'vec3(.9)');
   { const L=[], R=rng(77), line=(x0,z0,x1,z1)=>{ const n=Math.hypot(x1-x0,z1-z0)/9|0; for(let i=0;i<n;i++) if(R()>.12) L.push([x0+(x1-x0)*i/n+R()*4,z0+(z1-z0)*i/n+R()*8,.7+R()*.6]); }; line(-700,-640,900,-590); line(-620,430,1000,520); line(-560,-600,-520,400); line(860,-560,900,480); // дальние посадки на горизонте
     const im=new THREE.InstancedMesh(crown(900,[1.9,1.1,1.9],64,.72,1),leafMat(),L.length), o=new THREE.Object3D(), c=new THREE.Color(); L.forEach(([x,z,k],i)=>{ o.position.set(x,4.6*k,z); o.rotation.y=i*1.7; o.scale.set(6.5*k,9*k,6.5*k); o.updateMatrix(); im.setMatrixAt(i,o.matrix); im.setColorAt(i,c.setRGB(.62*k+.2,.62*k+.2,.5*k+.2)); }); im.frustumCulled=false; scene.add(im); }
   // деревья и брёвна как настоящие, остальное (навесы, тюки, хутор, столбы) пока коробками
@@ -1169,7 +1169,7 @@ const ps=new THREE.Scene(), pc=new THREE.Camera(), quad=new THREE.Mesh(new THREE
 const run=(m,to)=>{ quad.material=m; gl.setRenderTarget(to); gl.render(ps,pc); };
 const aoP=pass({d:{value:rt.depthTexture},px:{value:new THREE.Vector2()},f:{value:new THREE.Vector4()}},`varying vec2 u;uniform highp sampler2D d;uniform vec2 px;uniform vec4 f; // f: near, far, ширина и высота кадра на расстоянии 1
   float Z(vec2 p){return f.x*f.y/(f.y-texture2D(d,p).r*(f.y-f.x));} vec3 P(vec2 p){float z=Z(p);return vec3((p*2.-1.)*f.zw*z,-z);}
-  void main(){vec3 p=P(u);if(-p.z>90.){gl_FragColor=vec4(1.);return;}
+  void main(){vec2 u=(floor(u/px)+.5)*px;vec3 p=P(u);if(-p.z>90.){gl_FragColor=vec4(1.);return;}
   vec3 r=P(u+vec2(px.x,0.))-p,l=p-P(u-vec2(px.x,0.)),t=P(u+vec2(0.,px.y))-p,b=p-P(u-vec2(0.,px.y));vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b));
   float R=.7,a=6.283*fract(52.98*fract(dot(floor(gl_FragCoord.xy),vec2(.0671,.00584)))),o=0.,sc=min(R/(-p.z*f.w*2.),.12);
   for(int i=0;i<10;i++){float k=(float(i)+.5)/10.;a+=2.39996;vec2 q=u+vec2(cos(a)*f.w/f.z,sin(a))*sqrt(k)*sc;vec3 v=P(q)-p;float L=length(v);o+=max(0.,dot(n,v)/(L+.001)-.12)*smoothstep(R*1.6,0.,L);}
@@ -1198,18 +1198,18 @@ const LENS=[{n:'обычная',fov:88,k:'cam'},{n:'тепловизор',fov:64
 let lens=0;
 function setLens(i){ lens=i; size(); }
 // тепловизор: тёплое рисуем пурпурным (такого цвета в мире нет), а шейдер выше превращает его в яркость. Остальное серое и тусклое
-const hotM={}, HOT=h=>hotM[h=Math.round(clamp(h,0,1)*20)/20]??=new THREE.MeshBasicMaterial({color:new THREE.Color(h,0,h),fog:false});
+const hotM={}, HOT=(h,v)=>hotM[(h=Math.round(clamp(h,0,1)*20)/20)+(v?'v':'')]??=new THREE.MeshBasicMaterial({color:new THREE.Color(h,0,h),fog:false,vertexColors:!!v});
 function renderHeat(){
   const undo=[], mat=(o,m)=>{ const w=o.material; undo.push(()=>{o.material=w;}); o.material=m; }, col=(m,h)=>{ const w=m.color.getHex(), f=m.fog; undo.push(()=>{m.color.setHex(w);m.fog=f;}); m.color.setRGB(h,0,h); };
-  for(const o of men) if(o.g.visible){ const k=o.dead?Math.max(.45,1-(performance.now()-(o.dead.at??=performance.now()))/40000):1; for(const [m,h] of o.heat) mat(m,HOT(m.userData.gun?Math.max(h,Math.min(1,o.kick*1.5)):h*k)); }
+  for(const o of men) if(o.g.visible){ const k=o.dead?Math.max(.45,1-(performance.now()-(o.dead.at??=performance.now()))/40000):1; for(const [m,h] of o.heat) mat(m,HOT(m.userData.gun?Math.max(h,Math.min(1,o.kick*1.5)):h*k,m.userData.hv)); }
   for(const e of booms){ const k=Math.max(0,1-e.t/2.6); col(e.flash.material,1); for(const q of e.parts) q.s?col(q.m.material,k):mat(q.m,HOT(k)); }
   for(const m of hotTargets) mat(m,targetHeat);
   for(const [m,h,s] of warm()) h===null?col(m.material,s):mat(m,HOT(h));
   col(ring.material,1); col(tr.material,1);
   if(TR&&!TR.end){ const c=COURSE[TR.i]; col(c.m,1); col(c.f,1); }
-  const f=scene.fog.color.getHex(); sky.visible=clouds.visible=false; scene.fog.color.setHex(0x484848); const env=scene.environment;
+  const f=scene.fog.color.getHex(); sky.visible=false; scene.fog.color.setHex(0x484848); const env=scene.environment;
   gl.render(scene,cam);
-  sky.visible=clouds.visible=true; scene.fog.color.setHex(f); undo.reverse().forEach(u=>u());
+  sky.visible=true; scene.fog.color.setHex(f); undo.reverse().forEach(u=>u());
 }
 let fine=1; // доля чёткости: на слабом компьютере уменьшается сама
 function size(){ const w=innerWidth||1,h=innerHeight||1,pr=Math.min(devicePixelRatio||1,1.5),a=w/h;
@@ -1442,39 +1442,60 @@ const FT={inf:[['Дрон прилетит через пару секунд. К�
 scene.add(eye);
 function gun(i){ const g=new THREE.Group(), c=WEAPONS[i].look, k=0x22282e;
   if(i===0){ part(g,.05,.06,.75,k,0,0,-.3); part(g,.055,.045,.22,0x7b5a3a,0,-.045,-.38); part(g,.05,.1,.28,0x7b5a3a,0,-.04,.16); }
-  if(i===1){ part(g,.13,.13,.45,c,0,0,-.2); part(g,.18,.18,.1,k,0,0,-.45); part(g,.05,.14,.06,k,0,-.12,.02); }
-  if(i===2){ part(g,.06,.08,.55,k,0,0,-.12); part(g,.025,.025,.5,k,0,.01,-.6); part(g,.11,.13,.13,c,-.02,-.11,-.14); part(g,.05,.1,.25,k,0,-.03,.26); const b=g.bipod=new THREE.Group(); b.position.set(0,-.02,-.62); for(const q of [-1,1]) part(b,.018,.3,.018,k,q*.07,-.14,0).rotation.z=q*.45; g.add(b); }
+  if(i===1){ part(g,.13,.13,.45,0x3b4232,0,0,-.2); part(g,.18,.18,.1,k,0,0,-.45); part(g,.05,.14,.06,k,0,-.12,.02); }
+  if(i===2){ part(g,.06,.08,.55,k,0,0,-.12); part(g,.025,.025,.5,k,0,.01,-.6); part(g,.11,.13,.13,0x3b4232,-.02,-.11,-.14); part(g,.05,.1,.25,k,0,-.03,.26); const b=g.bipod=new THREE.Group(); b.position.set(0,-.02,-.62); for(const q of [-1,1]) part(b,.018,.3,.018,k,q*.07,-.14,0).rotation.z=q*.45; g.add(b); }
   return g; }
-// ---------- боец: куски из Blender на суставах. Руки и ноги сами дотягиваются до цели (две кости) ----------
-const TMP=Array.from({length:7},()=>new THREE.Vector3()), BAS=new THREE.Matrix4();
+// ---------- боец: сетка с суставами из assets/man.glb. Руки и ноги сами дотягиваются до цели (две кости) ----------
+const TMP=Array.from({length:7},()=>new THREE.Vector3()), BAS=new THREE.Matrix4(), V3=(...a)=>new THREE.Vector3(...a);
+// кость смотрит из from в to осью -y; side: куда повёрнута её ось x
 function bone(m,from,to,side){ const y=TMP[0].copy(from).sub(to).normalize(), z=TMP[1].copy(side).cross(y).normalize(), x=TMP[2].copy(y).cross(z); m.position.copy(from); m.quaternion.setFromRotationMatrix(BAS.makeBasis(x,y,z)); }
-function limb(up,low,a,b,l1,l2,pole,side){ const d=TMP[3].copy(b).sub(a), L=clamp(d.length(),.05,(l1+l2)*.999); d.normalize(); const k=(l1*l1-l2*l2+L*L)/(2*L), h=Math.sqrt(Math.max(0,l1*l1-k*k)), p=TMP[4].copy(pole).addScaledVector(d,-pole.dot(d)).normalize(), e=TMP[5].copy(a).addScaledVector(d,k).addScaledVector(p,h), end=TMP[6].copy(a).addScaledVector(d,L); bone(up,a,e,side); bone(low,e,end,side); return end; }
-const V3=(...a)=>new THREE.Vector3(...a), LEGX=V3(1,0,0), KNEE=V3(0,0,-1);
-// за что держатся руки: правая, левая, и насколько оружие вынесено вперёд
-const HOLD=[{r:[.012,-.045,.085],l:[-.012,-.050,-.30],z:-.27},{r:[.02,-.11,.03],l:[-.04,-.09,-.28],z:-.25},{r:[.02,-.075,.10],l:[-.03,-.11,-.22],z:-.33}].map(h=>({r:V3(...h.r),l:V3(...h.l),z:h.z}));
-const piece=(p,name,mat=SOLID)=>{ const m=new THREE.Mesh(GEO[name],mat); m.castShadow=m.receiveShadow=true; p.add(m); return m; };
-const arms=p=>[1,-1].map(k=>{ const u=new THREE.Group(), f=new THREE.Group(); u.scale.set(k,1.1,1); f.scale.set(k,1.2,1); p.add(u,f); return {k,u,f}; }); // правая и левая, левая зеркальная
+// где локоть или колено: a начало, b цель, pole куда сгибается. Возвращает сустав и конец
+const EE=V3(), EN=V3();
+function bend(a,b,l1,l2,pole){ const d=TMP[3].copy(b).sub(a), L=clamp(d.length(),.05,(l1+l2)*.999); d.normalize(); const k=(l1*l1-l2*l2+L*L)/(2*L), h=Math.sqrt(Math.max(0,l1*l1-k*k)), p=TMP[4].copy(pole).addScaledVector(d,-pole.dot(d)).normalize(); EE.copy(a).addScaledVector(d,k).addScaledVector(p,h); EN.copy(a).addScaledVector(d,L); }
+const LEGX=V3(1,0,0), KNEE=V3(0,0,-1), HIP=.89, ARM=1.24;       // ARM: насколько руки длиннее, чем у исходной модели, иначе не достают до цевья
+// как руки держат оружие: точка (середина того, что в ладони), куда смотрят пальцы, куда ладонь. z: насколько оружие вынесено вперёд
+const HOLD=[{r:[0,-.030,.125],rd:[-.05,-.62,-.78],l:[0,-.018,-.285],ld:[.80,.16,-.58],z:-.285},{r:[0,-.12,.02],rd:[0,-.35,-.94],l:[0,-.075,-.23],ld:[.80,.16,-.58],z:-.27},{r:[0,-.075,.075],rd:[0,-.5,-.87],l:[0,-.05,-.21],ld:[.80,.16,-.58],z:-.31}]
+  .map(h=>({z:h.z,1:{p:V3(...h.r),d:V3(...h.rd).normalize(),n:V3(-1,.12,0)},[-1]:{p:V3(...h.l),d:V3(...h.ld).normalize(),n:V3(.12,1,.1)}}));
+const HD={1:V3(.097,-.124,-.030).normalize(),[-1]:V3(-.097,-.124,-.030).normalize()}, REST={}, NAMES_B=['pelvis','spine','chest','head','uarmL','farmL','handL','uarmR','farmR','handR','thighL','shinL','footL','thighR','shinR','footR'], ELB=V3(0,0,1);
+const palm0=k=>V3(0,0,-1).addScaledVector(HD[k],HD[k].z).normalize().cross(HD[k]).multiplyScalar(k); // куда смотрит ладонь у исходной модели: к телу
+const joints=()=>Object.fromEntries(NAMES_B.map(n=>[n,new THREE.Bone()]));
+const own4=k=>k>0?'R':'L';
+// надеть модель на кости. part: 'all' весь боец, 'arms' только руки, для вида из глаз
+const dress=(parent,B,part,tint,done)=>{ const go=()=>{ const R=KIT.man, m=R.mat.clone(), t={value:new THREE.Color(tint)}; m.onBeforeCompile=q=>{ q.uniforms.band=t; q.fragmentShader=q.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 band;').replace('#include <map_fragment>','#include <map_fragment>\n{vec3 c=diffuseColor.rgb;float y=smoothstep(.62,.80,(c.r-c.b)/(c.r+.001))*smoothstep(.55,.66,c.g/(c.r+.001))*smoothstep(.16,.30,c.r);diffuseColor.rgb=mix(c,band*(.35+c.r*.9),y);}'); }; // жёлтая повязка красится в цвет роли
+    const s=new THREE.SkinnedMesh(R[part],m); s.frustumCulled=false; s.castShadow=part==='all'; s.receiveShadow=true; s.userData.hv=true; parent.add(s); s.bind(new THREE.Skeleton(R.names.map(n=>B[n]),R.inv),new THREE.Matrix4()); done?.(s); }; KIT.man?go():wait.push(['man',go]); };
+GLB.load('assets/man.glb',g=>{ let sk; g.scene.updateMatrixWorld(true); g.scene.traverse(m=>{ if(m.isSkinnedMesh) sk=m; }); const names=sk.skeleton.bones.map(b=>b.name), at={}; for(const b of sk.skeleton.bones) at[b.name]=V3().setFromMatrixPosition(b.matrixWorld);
+  const o=new THREE.Object3D(), F={}; for(const n of ['pelvis','spine','chest']) F[n]=new THREE.Matrix4().makeTranslation(0,HIP,0); F.head=new THREE.Matrix4().makeTranslation(...at.head); const set=n=>{ o.scale.set(1,1,1); o.updateMatrix(); F[n]=o.matrix.clone(); };
+  for(const k of [1,-1]){ const s=own4(k), a=at['uarm'+s], e=at['farm'+s], w=at['hand'+s], x=V3().subVectors(w,a).cross(ELB).normalize(); bone(o,a,e,x); set('uarm'+s); bone(o,e,w,x); set('farm'+s); bone(o,w,V3().addVectors(w,HD[k]),palm0(k)); set('hand'+s); REST[k]={a:a.clone().sub(V3(0,HIP,0)),l1:a.distanceTo(e)*ARM,l2:e.distanceTo(w)*ARM};
+    // насколько предплечье повёрнуто относительно кисти в исходной позе
+    REST[k].roll=x.clone().transformDirection(F['hand'+s].clone().invert());
+    const t=at['thigh'+s], n=at['shin'+s], f=at['foot'+s]; bone(o,t,n,LEGX); set('thigh'+s); bone(o,n,f,LEGX); set('shin'+s); F['foot'+s]=new THREE.Matrix4().makeTranslation(...f); Object.assign(REST[k],{t:t.clone(),t1:t.distanceTo(n),t2:n.distanceTo(f),foot:f.clone()}); }
+  REST.head=at.head.clone().sub(V3(0,HIP,0)); const G=sk.geometry, si=G.attributes.skinIndex, sw=G.attributes.skinWeight, P=G.attributes.position, C=new Float32Array(P.count*3), arm=new Float32Array(P.count), H={pelvis:.62,spine:.62,chest:.60,head:.98,uarm:.84,farm:.88,hand:1,thigh:.74,shin:.70,foot:.52};
+  for(let i=0;i<P.count;i++){ let h=0; for(let j=0;j<4;j++){ const n=names[si.getComponent(i,j)].replace(/[LR]$/,''), w=sw.getComponent(i,j); h+=w*H[n]; if(/arm|hand/.test(n)) arm[i]+=w; } if(P.getY(i)>1.585||P.getY(i)>1.50&&P.getZ(i)>-.02) h*=.55; C.fill(h,i*3,i*3+3); } // шлем холоднее лица
+  G.setAttribute('color',new THREE.BufferAttribute(C,3)); const ix=G.index.array, keep=[]; for(let i=0;i<ix.length;i+=3) if(arm[ix[i]]>.75&&arm[ix[i+1]]>.75&&arm[ix[i+2]]>.75) keep.push(ix[i],ix[i+1],ix[i+2]); const A=G.clone(); A.setIndex(keep);
+  const mat=sk.material; mat.vertexColors=false; mat.envMapIntensity=.8; mat.map.anisotropy=8; loaded('man',{all:G,arms:A,names,mat,inv:names.map(n=>F[n].clone().invert())}); });
 const gunOf=(i,each)=>{ const g=i?gun(i):new THREE.Group(); if(i) g.traverse(m=>m.isMesh&&each?.(m)); else kit(g,'shotgun',each); return g; };
-const men=WEAPONS.map((w,i)=>{ const g=new THREE.Group(), o={g,heat:[],kick:0,last:null,v:0,dir:V3(0,0,-1)}, tint=new THREE.MeshLambertMaterial({color:w.look}), hot=(m,h)=>{ o.heat.push([m,h]); return m; };
-  o.hip=new THREE.Group(); o.top=new THREE.Group(); o.twist=new THREE.Group(); o.head=new THREE.Group(); g.add(o.hip); o.hip.add(o.top); o.top.add(o.twist,o.head);
-  hot(piece(o.twist,'s_torso'),.8); hot(piece(o.twist,'s_vest'),.62); hot(piece(o.twist,'s_vestA',tint),.62); hot(piece(o.head,'s_face'),1); hot(piece(o.head,'s_helm'),.52); hot(piece(o.head,'s_helmA',tint),.52);
-  o.legs=[-1,1].map(k=>{ const q={k,t:new THREE.Group(),s:new THREE.Group(),f:new THREE.Group()}; q.t.scale.x=k; hot(piece(q.t,'s_thigh'),.72); hot(piece(q.s,'s_shin'),.68); hot(piece(q.f,'s_foot'),.5); g.add(q.t,q.s,q.f); return q; });
-  o.arms=arms(o.top); for(const a of o.arms){ hot(piece(a.u,'s_uarm'),.85); hot(piece(a.u,'s_uarmA',tint),.8); hot(piece(a.f,'s_farm'),.92); }
-  o.arm=new THREE.Group(); o.arm.position.set(.125,.50,-.02); o.top.add(o.arm); const q=gunOf(i,m=>{ m.castShadow=true; m.userData.gun=true; o.heat.push([m,.3]); }); q.position.z=HOLD[i].z; o.arm.add(q);
+const men=WEAPONS.map((w,i)=>{ const g=new THREE.Group(), o={g,heat:[],kick:0,last:null,v:0,dir:V3(0,0,-1),B:joints(),A:joints()}, B=o.B;
+  o.hip=new THREE.Group(); o.top=new THREE.Group(); o.twist=new THREE.Group(); g.add(o.hip); o.hip.add(o.top,B.pelvis,B.spine); o.top.add(o.twist,B.head); o.twist.add(B.chest);
+  for(const n of ['uarmL','farmL','handL','uarmR','farmR','handR']) o.top.add(B[n]); for(const n of ['thighL','shinL','footL','thighR','shinR','footR']) g.add(B[n]);
+  dress(g,B,'all',w.look,m=>{ o.heat.push([m,1]); });
+  o.arm=new THREE.Group(); o.arm.position.set(.115,.475,-.02); o.top.add(o.arm); const q=gunOf(i,m=>{ m.castShadow=true; m.userData.gun=true; o.heat.push([m,.3]); }); q.position.z=HOLD[i].z; o.arm.add(q);
   // своё оружие в руках, вид из глаз
-  o.gun=gunOf(i); o.gun.scale.setScalar(.6); o.own=arms(o.gun); for(const a of o.own){ piece(a.f,'s_farm'); piece(a.u,'s_uarm'); a.f.children[0].castShadow=a.u.children[0].castShadow=false; const h=HOLD[i][a.k>0?'r':'l']; limb(a.u,a.f,V3(a.k>0?.16:-.30,-.36,a.k>0?.42:.10),h,.297,.306,V3(a.k*.6,-1,0),a.k>0?LEGX:V3(.5,.85,0)); }
+  o.gun=gunOf(i); o.gun.scale.setScalar(.6); for(const n in o.A) o.gun.add(o.A[n]); dress(o.gun,o.A,'arms',w.look,()=>{ for(const k of [1,-1]) reach(o.A,k,k>0?V3(.17,-.34,.44):V3(-.30,-.34,.10),HOLD[i][k],null,0,V3(k*.6,-1,0)); });
   eye.add(o.gun); o.bipods=[q.bipod,o.gun.bipod].filter(Boolean); g.visible=o.gun.visible=false; scene.add(g); return o; });
-const pA=V3(),pB=V3(),pC=V3(), POLE={1:V3(.55,-1,.25),[-1]:V3(-.45,-1,-.1)}, PALM={1:LEGX,[-1]:V3(.5,.85,0)};
-function poseMan(o,s,t){ const i=men.indexOf(o), L=o.last, dt=L?Math.min(.2,(t-L.t)/1000):0;                                    // скорость и куда идёт: по сдвигу с прошлого кадра
+const pA=V3(),pB=V3(),pC=V3(),pD=V3(),pN=V3(),pW=V3(),pX=V3(), POLE={1:V3(.75,-1,.35),[-1]:V3(-.55,-1,.05)};
+// одна рука берётся за оружие: m переводит из координат оружия, z сдвиг оружия в них
+function reach(B,k,from,h,m,z,pole){ const s=own4(k), R=REST[k]; pD.copy(h.d); pN.copy(h.n); pW.copy(h.p); pW.z+=z; if(m){ pW.applyMatrix4(m); pD.transformDirection(m); pN.transformDirection(m); } pN.addScaledVector(pD,-pN.dot(pD)).normalize(); pW.addScaledVector(pD,-.090).addScaledVector(pN,-.054);
+  bend(from,pW,R.l1,R.l2,pole); pX.subVectors(EN,from).cross(TMP[4]).normalize(); bone(B['uarm'+s],from,EE,pX); bone(B['hand'+s],EN,pC.copy(EN).add(pD),pN); pC.copy(R.roll).applyQuaternion(B['hand'+s].quaternion); if(pC.dot(pX)<-.5) pC.negate(); pX.lerp(pC,.5).normalize(); bone(B['farm'+s],EE,EN,pX); B['uarm'+s].scale.y=B['farm'+s].scale.y=ARM; }
+function poseMan(o,s,t){ if(!KIT.man) return; const i=men.indexOf(o), B=o.B, L=o.last, dt=L?Math.min(.2,(t-L.t)/1000):0;                                    // скорость и куда идёт: по сдвигу с прошлого кадра
   if(L&&dt>.004){ const dx=s.p[0]-L.p[0], dz=s.p[2]-L.p[2], m=Math.hypot(dx,dz), k=Math.min(1,dt*10); o.v+=(Math.min(7,m/dt)-o.v)*k; if(m>.004){ const c=Math.cos(s.yaw), n=Math.sin(s.yaw); o.dir.lerp(pA.set((dx*c-dz*n)/m,0,(dx*n+dz*c)/m),k); } } if(!L||dt>.004) o.last={t,p:[...s.p]};
   const c=s.down?0:Math.max(clamp((1.7-s.h)/.65,0,1),s.act?.9:0), go=s.down||s.ride?0:clamp(o.v/1.4,0,1), run=clamp((o.v-3)/2.5,0,1)*(1-c), ph=s.step*3.2, breath=Math.sin(t*.0022+i)*.004;
-  const lean=.05+.05*go+.17*run+c*.50, hy=.86-.03*go-.02*run-c*.40+Math.abs(Math.cos(ph))*.035*go+breath*.5; o.hip.position.set(0,hy,c*.10); o.top.rotation.set(-lean,0,Math.sin(ph)*.03*go); o.twist.rotation.y=-.5+Math.sin(ph)*.10*go; o.twist.scale.setScalar(1);
-  o.head.position.set(0,.576,0).applyAxisAngle(UPV,-.5); o.head.rotation.set(lean*.9+s.pitch*.75,0,0);
-  for(const q of o.legs){ const a=ph+(q.k>0?Math.PI:0), lift=Math.max(0,-Math.sin(a)), f=-Math.cos(a)*(.32+.10*run)*go; pA.set(q.k*.095,hy-.0,c*.10); // -cos: нога едет назад, пока стоит на земле
-    pB.set(q.k*(.10+.03*c),.09+lift*(.10+.16*run)*go,c*(q.k>0?.30:-.20)+(1-go)*(1-c)*(q.k>0?.07:-.07)).addScaledVector(o.dir,-f); if(s.down) pB.set(q.k*.13,.10,-.05);
-    const e=limb(q.t,q.s,pA,pB,.41,.36,KNEE,LEGX); q.f.position.copy(e); q.f.rotation.set(-lift*(.5+.5*run)*go-(q.k>0?c*.75:0),q.k*-.12,0); }
+  const lean=.05+.05*go+.17*run+c*.50, tw=-.5+Math.sin(ph)*.10*go, drop=.025+.03*go+.02*run+c*.40-Math.abs(Math.cos(ph))*.035*go-breath*.5; o.hip.position.set(0,HIP-drop,c*.10); o.top.rotation.set(-lean,0,Math.sin(ph)*.03*go); o.twist.rotation.y=tw; B.pelvis.rotation.set(-lean*.25,tw*.25,0); B.spine.rotation.set(-lean*.65,tw*.65,0);
+  B.head.position.copy(REST.head).applyAxisAngle(UPV,tw); B.head.rotation.set(lean*.9+s.pitch*.75,-.06,0);
+  for(const k of [1,-1]){ const n=own4(k), R=REST[k], a=ph+(k>0?Math.PI:0), lift=Math.max(0,-Math.sin(a)), f=-Math.cos(a)*(.32+.10*run)*go; pA.copy(R.t); pA.y-=HIP; pA.applyEuler(B.pelvis.rotation).add(o.hip.position); // -cos: нога едет назад, пока стоит на земле
+    pB.set(k*(.13+.03*c),R.foot.y+lift*(.10+.16*run)*go,.03+c*(k>0?.30:-.20)+(1-go)*(1-c)*(k>0?.09:-.09)).addScaledVector(o.dir,-f); if(s.down) pB.set(k*.15,R.foot.y,0);
+    bend(pA,pB,R.t1,R.t2,KNEE); pX.set(1,0,-k*.10); bone(B['thigh'+n],pA,EE,pX); bone(B['shin'+n],EE,EN,pX); B['foot'+n].position.copy(EN); B['foot'+n].rotation.set(-lift*(.5+.5*run)*go-(k>0?c*.75:0),k>0?-.10:.12,0); }
   o.arm.rotation.x=s.pitch+lean; o.arm.position.z=-.02+o.kick*.04; const h=HOLD[i], low=run*(s.sprint?1:.6); o.arm.rotation.y=low*.55; o.arm.rotation.x-=low*.45;
-  o.arm.updateMatrix(); for(const a of o.arms){ pA.set(a.k*.20,.50,0).applyAxisAngle(UPV,o.twist.rotation.y); pB.copy(a.k>0?h.r:h.l); if(a.k<0&&s.rl>0) pB.lerp(pC.set(-.04,-.07,-.03),.6+.4*Math.sin(t*.012)); pB.z+=h.z; pB.applyMatrix4(o.arm.matrix); limb(a.u,a.f,pA,pB,.297,.306,POLE[a.k],PALM[a.k]); } }
+  o.arm.updateMatrix(); for(const k of [1,-1]){ pA.copy(REST[k].a).applyAxisAngle(UPV,tw); let g=h[k]; if(k<0&&s.rl>0) g={...g,p:g.p.clone().lerp(pB.set(-.04,-.07,-.03),.6+.4*Math.sin(t*.012))}; reach(B,k,pA,g,o.arm.matrix,h.z,POLE[k]); } }
 const tr=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xfff2a0})); tr.geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(400*6),3)); tr.frustumCulled=false; tr.visible=false; scene.add(tr);
 const led=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:0xff2a1a,sizeAttenuation:false,transparent:true,depthWrite:false,fog:false})); led.visible=false; scene.add(led);
 const wrapNet=new THREE.Mesh(new THREE.IcosahedronGeometry(.3,1),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); wrapNet.visible=false; scene.add(wrapNet);
