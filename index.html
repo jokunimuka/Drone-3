@@ -1010,8 +1010,8 @@ function leafMat(pc='leaf'){ const m=new THREE.MeshLambertMaterial({map:pic(pc),
 const rng=s=>()=>(s=(s*16807)%2147483647)/2147483647;
 // крона: веточки с листьями заполняют коробку W, чтобы укрытие совпадало с тем, что видно. cell: какие листья взять с картинки
 function crown(seed,W,n,size,cell){ const R=rng(seed), P=[],N=[],U=[],C=[],I=[], c=V3(),d=V3(),a=V3(),b=V3(),q=V3(), ux=(cell%2)*.5, uy=cell<2?.5:0;
-  for(let i=0;i<n;i++){ const t=i*2.39996+R()*.5, y=1-2*(i+.5)/n, r=Math.sqrt(1-y*y), x=Math.cos(t)*r, z=Math.sin(t)*r, k=(Math.abs(x)**6+Math.abs(y)**6+Math.abs(z)**6)**(-1/6), deep=1-.62*R()**2.2, s=size*(.75+R()*.5);
-    d.set(x,y*.6+.25,z).add(q.set(R()-.5,R()-.6,R()-.5)).normalize(); c.set(x*k*(W[0]/2-s*.20)*deep,y*k*(W[1]/2-s*.20)*deep,z*k*(W[2]/2-s*.20)*deep); a.set(R()-.5,R()-.5,R()-.5).cross(d).normalize(); b.crossVectors(a,d);
+  for(let i=0;i<n;i++){ const t=i*2.39996+R()*.5, y=1-2*(i+.5)/n, r=Math.sqrt(1-y*y), x=Math.cos(t)*r, z=Math.sin(t)*r, k=(Math.abs(x)**12+Math.abs(y)**12+Math.abs(z)**12)**(-1/12), deep=1-.62*R()**2.6, s=size*(.75+R()*.5);
+    d.set(x,y*.6+.25,z).add(q.set(R()-.5,R()-.6,R()-.5)).normalize(); c.set(x*k*(W[0]/2-s*.12)*deep,y*k*(W[1]/2-s*.12)*deep,z*k*(W[2]/2-s*.12)*deep); a.set(R()-.5,R()-.5,R()-.5).cross(d).normalize(); b.crossVectors(a,d);
     const v0=P.length/3, sh=(.42+.58*Math.min(1,deep*1.05))*(.72+.30*(y+1)/2)*(.88+R()*.24); for(const [e,f,bend] of [[-.36,-.5,0],[.36,-.5,0],[-.36,.02,.10],[.36,.02,.10],[-.36,.5,-.03],[.36,.5,-.03]]){ q.copy(c).addScaledVector(a,e*s).addScaledVector(d,f*s).addScaledVector(b,bend*s); for(const [j,ax] of [[0,'x'],[1,'y'],[2,'z']]) q[ax]=clamp(q[ax],-W[j]*.53,W[j]*.53); P.push(q.x,q.y,q.z);
       const nn=q.clone().multiply(V3(2/W[0],1.5/W[1],2/W[2])).add(V3(0,.25,0)).normalize().multiplyScalar(.8).addScaledVector(b,.35).normalize(); N.push(nn.x,nn.y,nn.z); U.push(ux+(.5+e)*.5*.94+.015,uy+(.5+f)*.5*.99+.002); C.push(sh,sh,sh); }
     I.push(v0,v0+1,v0+3,v0,v0+3,v0+2,v0+2,v0+3,v0+5,v0+2,v0+5,v0+4); }
@@ -1044,7 +1044,7 @@ transformed=vec3(o.x,0.,o.y)+p*k;vColor.rgb*=${col}*(.80+.45*fract(ofs.w*13.7))*
 const BARK=()=>[['bark',.9],['bark',.8],['birch',1]].map(([n,k])=>new THREE.MeshStandardMaterial({map:pic(n+'_c'),normalMap:pic(n+'_n',false),normalScale:new THREE.Vector2(1.3,1.3),roughness:.95,color:new THREE.Color(k,k,k)}));
 function grove(){ const G=new Map(), o=new THREE.Object3D(), one=new THREE.Color(1,1,1), rest=[], R=rng(31), X=[{},{},{}];
   const put=(b,kind,col,ry,sc,y)=>{ const x=(b.min[0]+b.max[0])/2, z=(b.min[2]+b.max[2])/2, id=`${Math.floor(x/48)}|${z>0?1:0}|${kind}`; o.position.set(x,y??(b.min[1]+b.max[1])/2,z); o.rotation.set(0,ry,0); o.scale.set(...sc); o.updateMatrix(); (G.get(id)||G.set(id,[]).get(id)).push([o.matrix.clone(),col.clone()]); };
-  const SH={}, mats=BARK(), lm=leafMat(); for(let c=0;c<4;c++){ SH['low'+c]=crown(100+c,[4,2.5,4],150,1.25,c); SH['top'+c]=crown(200+c,[2.5,2.2,2.5],80,1.05,c); SH['bsh'+c]=crown(300+c,[1.9,1.1,1.9],64,.72,c); } for(let i=0;i<3;i++) SH['wood'+i]=wood(400+i);
+  const SH={}, mats=BARK(), lm=leafMat(); for(let c=0;c<4;c++){ SH['low'+c]=crown(100+c,[4,2.5,4],210,1.34,c); SH['top'+c]=crown(200+c,[2.5,2.2,2.5],115,1.15,c); SH['bsh'+c]=crown(300+c,[1.9,1.1,1.9],95,.80,c); } for(let i=0;i<3;i++) SH['wood'+i]=wood(400+i);
   { const g=new THREE.CylinderGeometry(.36,.375,1,18,6).rotateZ(Math.PI/2); const p=g.attributes.position; for(let i=0;i<p.count;i++){ const f=1+.05*Math.sin(p.getX(i)*9+p.getY(i)*8); p.setY(i,p.getY(i)*f); p.setZ(i,p.getZ(i)*f); } g.computeVertexNormals(); SH.wlog=g; }
   let cell=0, tint=one;
   for(const b of MISSION.boxes){ if(b.btr) continue; const d=[0,1,2].map(i=>b.max[i]-b.min[i]), old=b.col===0x6a4c2e, q=(R()*4|0)*Math.PI/2, v=.85+R()*.3, t=new THREE.Color(v*(.94+R()*.16),v,v*(.9+R()*.12));
@@ -1085,7 +1085,7 @@ function drawMission(M,t){ btr.position.set(M.x,0,0); const wreck=M.stage>0; btr
 const warm=()=>{ if(!wild.visible) return []; const L=[]; btr.traverse(m=>m.isMesh&&L.push([m,btr.wreck?.75:.4])); if(van.visible) van.traverse(m=>m.isMesh&&L.push([m,.4])); hero.traverse(m=>m.isMesh&&L.push([m,.85])); for(const q of smokes) if(q.fire) L.push([q.s,null,.6*(1-q.f)]); return L; };
 
 // ---------- модель дрона ----------
-const SOLID=new THREE.MeshLambertMaterial({vertexColors:true}), GLB=new THREE.GLTFLoader(), KIT={}, wait=[];
+const SOLID=new THREE.MeshLambertMaterial({vertexColors:true}), GLB=new THREE.GLTFLoader().register(q=>{ q.textureLoader=new THREE.TextureLoader(q.options.manager); return {name:'tex'}; }), KIT={}, wait=[];
 // детали из assets/gear.glb: пока файл грузится, просьбы ждут в очереди
 const kit=(p,name,each)=>{ const go=()=>{ const o=KIT[name].clone(); o.position.set(0,0,0); o.traverse(m=>{ if(m.isMesh){ m.castShadow=m.receiveShadow=true; each?.(m); } }); p.add(o); }; KIT[name]?go():wait.push([name,go]); };
 const loaded=(name,o)=>{ KIT[name]=o; for(let i=wait.length;i--;) if(wait[i][0]===name) wait.splice(i,1)[0][1](); };
@@ -1185,7 +1185,7 @@ const post=pass({t:{value:rt.texture},d:{value:rt.depthTexture},ao:{value:rAO.te
   vec3 c;if(mode>1){c=texture2D(t,s).rgb;float h=clamp(min(c.r,c.b)-c.g,0.,1.);vec3 g=pow(clamp(c*.8,0.,1.),vec3(.4545));float v=mix(.08+.36*dot(g,vec3(.3,.59,.11)),.35+.65*h,smoothstep(.02,.25,h));c=vec3(mode==2?v:.9*(1.-v));gl_FragColor=vec4(c*(1.-.32*r*r*r),1.);return;}
   c=texture2D(t,s).rgb;if(mode==1){float ca=.0009*r;c.r=texture2D(t,s+vec2(ca,0.)).r;c.b=texture2D(t,s-vec2(ca,0.)).b;}
   c*=AO(s);c+=texture2D(b1,s).rgb*.10+texture2D(b2,s).rgb*.10;
-  c=film(c*1.25);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,.96);c=mix(c*vec3(.96,1.,1.05),c*vec3(1.03,1.,.95),smoothstep(0.,.6,l));
+  c=film(c*1.6);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,.96);c=mix(c*vec3(.96,1.,1.05),c*vec3(1.03,1.,.95),smoothstep(0.,.6,l));
   c=mix(c*12.92,1.055*pow(max(c,vec3(.0031)),vec3(1./2.4))-.055,step(.0031308,c));c*=1.-(mode==1?.34:.16)*r*r*r;
   c+=(fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))-.5)/255.;gl_FragColor=vec4(c,1.);}`); // последняя строчка: против полос на небе, глазу не видна
 const PZ=new THREE.Vector2();
