@@ -160,7 +160,7 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
     <div id="padbox"><p id="padinfo">Геймпад или пульт: подключи по USB и пошевели стиком.</p><button id="padset" hidden>Настроить стики</button></div>
   </details>
 </div></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="vendor/three.js"></script>
 <script src="models.js"></script>
 
 <script id="physics">
@@ -900,31 +900,35 @@ boxes.push(...ROOFS);
 // ---------- сцена ----------
 // модели из Blender (models.js собирает blender/build.py): куски с цветом вершин
 const GEO=(()=>{ const G={}, raw=Uint8Array.from(atob(MODELS.data),c=>c.charCodeAt(0)).buffer; for(const [k,{n,i,s,o}] of Object.entries(MODELS.info)){ const g=G[k]=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.BufferAttribute(Float32Array.from(new Int16Array(raw,o,n*3),x=>x/32767*s),3)); g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(raw,o+n*6,n*3),3,true)); g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(raw,o+n*9,n*3),3,true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(raw,o+n*12,i),1)); g.computeBoundingSphere(); } return G; })();
+  g.setAttribute('position',new THREE.BufferAttribute(Float32Array.from(new Int16Array(raw,o,n*3),x=>x/32767*s),3)); g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(raw,o+n*6,n*3),3,true)); g.setAttribute('color',new THREE.BufferAttribute(Float32Array.from(new Uint8Array(raw,o+n*9,n*3),x=>(x/255)**2.2),3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(raw,o+n*12,i),1)); g.computeBoundingSphere(); } return G; })();
 const SUN=new THREE.Vector3(.55,.62,.75).normalize(), SUNG=`vec3(${SUN.toArray().map(x=>x.toFixed(4))})`, clock={value:0};
-// дымка: густеет плавно и теплеет в сторону солнца. fog.far: на каком расстоянии остаётся треть контраста
+// дымка: густеет плавно и берёт цвет неба у горизонта, со стороны солнца теплее. fog.far: где остаётся треть контраста
+const SKYF=`vec3 horizon(vec3 n){float s=max(dot(normalize(vec3(n.x,.0,n.z)),normalize(vec3(${SUNG}.x,0.,${SUNG}.z))),0.);return mix(vec3(.50,.60,.70),vec3(.86,.78,.64),pow(s,3.)*.75);}`;
 { const C=THREE.ShaderChunk; C.fog_pars_vertex='#ifdef USE_FOG\nvarying vec3 vFogW;\n#endif'; C.fog_vertex='#ifdef USE_FOG\nvFogW=(vec4(mvPosition.xyz,0.)*viewMatrix).xyz;\n#endif';
-  C.fog_pars_fragment='#ifdef USE_FOG\nuniform vec3 fogColor;varying vec3 vFogW;uniform float fogNear,fogFar;\n#endif';
-  C.fog_fragment=`#ifdef USE_FOG\n{float L=length(vFogW),w=pow(max(dot(vFogW/L,${SUNG}),0.),5.);gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor*mix(vec3(1.),vec3(1.16,1.02,.80),w),1.-exp(-pow(L/fogFar,1.5)));}\n#endif`; }
-const gl = new THREE.WebGLRenderer({canvas:$('view'),antialias:true,powerPreference:'high-performance'});
-gl.shadowMap.enabled=true; gl.shadowMap.type=THREE.PCFSoftShadowMap;
-const scene = new THREE.Scene(), HAZE=0xd8e2e4;
-scene.fog = new THREE.Fog(HAZE,1,820);
-scene.add(new THREE.HemisphereLight(0xbdd6f4,0xa89a68,.70));
-const sun = new THREE.DirectionalLight(0xffe2b0,.84); const fill=new THREE.DirectionalLight(0xb4cdf0,.20); fill.position.set(-.55,.25,-.75); scene.add(fill); sun.castShadow=true;
-sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-.0006; sun.shadow.normalBias=.03; scene.add(sun,sun.target);
-// тени считаем вокруг того, кто смотрит: рядом они чёткие. Шаг сдвига равен точке карты теней, чтобы края не дрожали
-const sunX=new THREE.Vector3(0,1,0).cross(SUN).normalize(), sunY=SUN.clone().cross(sunX); let sunR=0;
-function light(c,high){ const r=high<14?55:high<45?110:230, q=sun.shadow.camera, d=new THREE.Vector3(0,0,-1).applyQuaternion(c.quaternion); d.y=0; d.normalize().multiplyScalar(r*.6).add(c.position); d.y=0;
-  if(r!==sunR){ sunR=r; Object.assign(q,{left:-r,right:r,top:r,bottom:-r,near:10,far:700}); q.updateProjectionMatrix(); }
-  const k=2*r/2048, x=Math.round(d.dot(sunX)/k)*k, y=Math.round(d.dot(sunY)/k)*k, z=d.dot(SUN); sun.target.position.copy(sunX).multiplyScalar(x).addScaledVector(sunY,y).addScaledVector(SUN,z); sun.position.copy(sun.target.position).addScaledVector(SUN,350); }
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1400,24,16), new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+  C.fog_pars_fragment=`#ifdef USE_FOG\nuniform vec3 fogColor;varying vec3 vFogW;uniform float fogNear,fogFar;${SKYF}\n#endif`;
+  C.fog_fragment=`#ifdef USE_FOG\n{float L=length(vFogW);gl_FragColor.rgb=mix(gl_FragColor.rgb,fogNear>5.?fogColor:horizon(vFogW),1.-exp(-pow(L/fogFar,1.35)));}\n#endif`; }
+const gl = new THREE.WebGLRenderer({canvas:$('view'),antialias:false,powerPreference:'high-performance'});
+gl.shadowMap.enabled=true; gl.shadowMap.type=THREE.PCFShadowMap; gl.toneMapping=THREE.NoToneMapping; // яркость сводит последний проход
+const scene = new THREE.Scene(), HAZE=0xc3ced8, load=new THREE.TextureLoader();
+const pic=(name,color=true)=>{ const t=load.load('assets/'+name+'.webp'); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8; if(color) t.colorSpace=THREE.SRGBColorSpace; return t; };
+scene.fog = new THREE.Fog(HAZE,1,900);
+scene.add(new THREE.HemisphereLight(0xa9c4ea,0x6b6240,1.15));
+const sun = new THREE.SunLight(0xffe0b0,5.2); sun.position.copy(SUN); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.camera.far=150; sun.shadow.bias=-.0004; sun.shadow.normalBias=.03; sun.shadow.radius=1.6; scene.add(sun);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1400,48,32), new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{clock},
   vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:`varying vec3 d;void main(){vec3 n=normalize(d);float h=max(n.y,0.),s=max(dot(n,${SUNG}),0.);vec3 hz=vec3(.847,.886,.894)*mix(vec3(1.),vec3(1.16,1.02,.80),pow(s,5.));
-  vec3 c=mix(hz,vec3(.56,.74,.90),smoothstep(0.,.22,h));c=mix(c,vec3(.20,.44,.74),smoothstep(.12,.95,h));c+=vec3(1.,.82,.50)*(pow(s,1400.)*1.6+pow(s,90.)*.22+pow(s,9.)*.16);gl_FragColor=vec4(c,1.);}`}));
+  fragmentShader:`varying vec3 d;uniform float clock;${SKYF}
+  float hh(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+  float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+1.),f.x),f.y);}
+  float fb(vec2 p){float a=.5,v=0.;for(int i=0;i<6;i++){v+=a*ns(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return v;}
+  void main(){vec3 n=normalize(d);float h=max(n.y,0.),s=max(dot(n,${SUNG}),0.);vec3 hz=horizon(n);
+  vec3 c=mix(hz,vec3(.20,.36,.62),smoothstep(0.,.35,h));c=mix(c,vec3(.07,.17,.42),smoothstep(.2,1.,h));
+  if(h>.02){vec2 q=n.xz/(h+.12)*1.15+clock*.004;float a=fb(q),b=fb(q+${SUNG}.xz*.16),k=smoothstep(.50,.72,a)*smoothstep(.02,.16,h);float lit=clamp(.62+(a-b)*3.2,0.,1.);
+    vec3 cl=mix(vec3(.42,.47,.55),vec3(1.15,1.08,.98),lit)*(1.-.35*smoothstep(.62,.85,a))+vec3(1.,.85,.6)*pow(s,8.)*.5*(1.-k);c=mix(c,mix(hz,cl,smoothstep(.02,.22,h)),k*.92);}
+  c+=vec3(1.,.80,.52)*(pow(s,1800.)*30.+pow(s,120.)*.7+pow(s,10.)*.22);gl_FragColor=vec4(c,1.);}`}));
+{ const e=new THREE.Scene(); e.add(sky); const q=new THREE.PMREMGenerator(gl); scene.environment=q.fromScene(e,.02,1,2000).texture; scene.environmentIntensity=.75; q.dispose(); } // отражения неба на металле и ткани
 scene.add(sky);
 const keep=new Set(scene.children); // свет и небо общие для обеих карт
-function tex(px,draw){ const c=document.createElement('canvas'); c.width=c.height=px; draw(c.getContext('2d'),px); const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=gl.capabilities.getMaxAnisotropy(); return t; }
+function tex(px,draw){ const c=document.createElement('canvas'); c.width=c.height=px; draw(c.getContext('2d'),px); const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=8; t.colorSpace=THREE.SRGBColorSpace; return t; }
 // земля: тонкая клетка 1 м, шашки 10 м
 const gt = tex(2048,(g,n)=>{ const m=n/40; for(let i=0;i<4;i++)for(let j=0;j<4;j++){ g.fillStyle=(i+j)%2?'#d9b850':'#cda941'; g.fillRect(i*10*m,j*10*m,10*m,10*m);}
   for(let k=0;k<5000;k++){ g.fillStyle=k%2?'#b8923488':'#ecd07a88'; g.fillRect(Math.random()*n,Math.random()*n,3,10); }
@@ -975,75 +979,101 @@ function vehicle(kind){ const g=new THREE.Group(), a=kind==='btr', body=a?0x5a69
 // ---------- природа: земля, трава, деревья ----------
 const AREA=[-130,-300,470,70], inArea=`(vW.xz-vec2(${AREA[0]}.,${AREA[1]}.))/vec2(${AREA[2]-AREA[0]}.,${AREA[3]-AREA[1]}.)`; // участок с нарисованной землёй
 let blades=[], groves=[];
-// рисунок земли сверху. mask: вместо цвета пишем, где что растёт: красный трава, зелёный стерня
-function paintLand(W,mask){ const c=document.createElement('canvas'), k=W/(AREA[2]-AREA[0]), H=c.width=W; c.height=Math.round((AREA[3]-AREA[1])*k); const g=c.getContext('2d'); let s=4242; const R=()=>(s=(s*16807)%2147483647)/2147483647, Z=MS.lineZ;
-  const blob=(x,z,r,rgb,a)=>{ const q=g.createRadialGradient(x,z,0,x,z,r); q.addColorStop(0,`rgba(${rgb},${a})`); q.addColorStop(.55,`rgba(${rgb},${a*.75})`); q.addColorStop(1,`rgba(${rgb},0)`); g.fillStyle=q; g.fillRect(x-r,z-r,r*2,r*2); };
-  g.scale(k,k); g.translate(-AREA[0],-AREA[1]); g.fillStyle=mask?'#00ff00':'#dcbd68'; g.fillRect(AREA[0],AREA[1],600,370);
-  if(!mask){ for(let i=0;i<420;i++) blob(AREA[0]+R()*600,AREA[1]+R()*370,8+R()*30,['236,208,128','200,166,84','188,164,92','228,194,104'][R()*4|0],.22);
-    for(let z=AREA[1];z<AREA[3];z+=.55){ g.fillStyle=`rgba(120,92,44,${.10+R()*.12})`; g.fillRect(AREA[0],z,600,.2); }                                   // рядки стерни
-    for(const z of [-30,-64,-98,-132,-166]) for(const d of [-1,1]){ g.fillStyle='rgba(126,98,52,.30)'; g.fillRect(AREA[0],z+d,600,.5); } }           // следы трактора
-  else s=99;
-  const G=mask?['255,0,0']:['122,142,62','138,154,70','106,128,54','152,160,78'];                                                                     // зелень посадки с рваным краем
-  for(let x=-76;x<416;x+=2.2) for(const d of [-11,-7.5,-3.5,0,3.5,7.5,11]) blob(x+(R()-.5)*3,Z+d*1.05+(R()-.5)*3,3.2+R()*2.6,G[R()*G.length|0],mask?.9:.75);
-  for(let i=0;i<150;i++) blob(-70+R()*480,Z+(R()<.5?-1:1)*(14+R()*5),1.5+R()*2.4,G[R()*G.length|0],.7);
-  for(let x=AREA[0];x<AREA[2];x+=2) for(const d of [-6,6]) blob(x+R()*2,d+(R()-.5),2+R()*1.2,G[R()*G.length|0],.6);                                     // обочины
-  if(!mask) for(let i=0;i<900;i++) blob(-70+R()*480,Z+(R()-.5)*25,.7+R()*2,['150,156,82','86,104,46','146,128,76','164,160,92'][R()*4|0],.35);
-  if(!mask) for(const b of MISSION.boxes) if(b.leaf&&b.max[1]<9&&b.min[2]<-150){ const x=(b.min[0]+b.max[0])/2, z=(b.min[2]+b.max[2])/2, r=(b.max[0]-b.min[0])*.5; if(b.min[1]<1||r>1.5) blob(x,z,r*1.15,'62,66,34',.42); }                // под кронами темнее
-  let pz=Z; for(let x=-72;x<408;x+=.6){ pz+=((Z+Math.sin(x*.06)*.9)-pz)*.2+(R()-.5)*.12; blob(x,pz,.75+R()*.4,mask?'0,0,0':'146,118,74',mask?.8:.4); }                                                                               // тропа
-  const E=MISSION.evac[0]; if(!mask){ g.fillStyle='rgba(150,122,78,.9)'; g.fillRect(E-2.6,AREA[1],5.2,370); }
-  for(const q of MISSION.rects){ const x=(q[0]+q[2])/2, z=(q[1]+q[3])/2, w=(q[2]-q[0])/2, l=(q[3]-q[1])/2, r=Math.max(w,l); if(mask){ g.fillStyle='#000'; g.fillRect(q[0]-.35,q[1]-.35,w*2+.7,l*2+.7); continue; }                    // выброс земли вокруг воронок
-    blob(x,z,r*2.3,'92,70,44',.55); for(let i=0;i<14;i++){ const a=R()*6.28,d=r*(1.1+R()*1.5); blob(x+Math.cos(a)*d,z+Math.sin(a)*d,.3+R()*.6,'78,58,36',.6); } }
-  if(mask){ g.fillStyle='#000'; g.fillRect(AREA[0],-4.4,600,8.8); g.fillRect(E-2.7,AREA[1],5.4,370); for(const h of MISSION.huts) g.fillRect(h-3,Z-2.3,6,4.6); const w=MISSION.wounded; blob(w[0],w[2],2.4,'0,0,0',1); blob(w[0],w[2],2.4,'0,0,0',1); }
-  const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=mask?1:gl.capabilities.getMaxAnisotropy(); if(mask) t.generateMipmaps=false, t.minFilter=THREE.LinearFilter; return t; }
-function landMat(land){ const m=new THREE.MeshLambertMaterial({map:tex(512,(g,n)=>{ g.fillStyle='#e9e9e9'; g.fillRect(0,0,n,n); for(let k=0;k<5200;k++){ const v=k%3?205+Math.random()*50:150+Math.random()*50|0; g.fillStyle=`rgba(${v|0},${v|0},${v*.96|0},.55)`; g.save(); g.translate(Math.random()*n,Math.random()*n); g.rotate(Math.random()*6); g.fillRect(0,0,1.5+Math.random()*2,3+Math.random()*9); g.restore(); } })});
-  m.onBeforeCompile=q=>{ q.uniforms.land={value:land}; q.vertexShader=q.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
+// карта земли сверху: красный трава, зелёный стерня, синий голая земля, прозрачность: тень и сырость. Тропа, воронки, колеи
+function paintLand(W){ const c=document.createElement('canvas'), k=W/(AREA[2]-AREA[0]); c.width=W; c.height=Math.round((AREA[3]-AREA[1])*k); const g=c.getContext('2d'); let s=4242; const R=()=>(s=(s*16807)%2147483647)/2147483647, Z=MS.lineZ;
+  const blob=(x,z,r,rgb,a)=>{ const q=g.createRadialGradient(x,z,0,x,z,r); q.addColorStop(0,`rgba(${rgb},${a})`); q.addColorStop(.55,`rgba(${rgb},${a*.75})`); q.addColorStop(1,`rgba(${rgb},0)`); g.fillStyle=q; g.fillRect(x-r,z-r,r*2,r*2); }, G='255,0,0', D='0,0,255', T='0,255,0';
+  g.scale(k,k); g.translate(-AREA[0],-AREA[1]); g.fillStyle='#0f0'; g.fillRect(AREA[0],AREA[1],600,370);
+  for(let i=0;i<260;i++) blob(AREA[0]+R()*600,AREA[1]+R()*370,2+R()*7,D,.28);
+  for(const z of [-30,-64,-98,-132,-166]) for(const d of [-1,1]) for(let x=AREA[0];x<AREA[2];x+=.7) blob(x,z+d+(R()-.5)*.12,.34+R()*.12,D,.42);         // колеи трактора
+  for(let x=-76;x<416;x+=2.2) for(const d of [-11,-7.5,-3.5,0,3.5,7.5,11]) blob(x+(R()-.5)*3,Z+d*1.05+(R()-.5)*3,3.2+R()*2.6,G,.9);                         // посадка с рваным краем
+  for(let i=0;i<170;i++) blob(-70+R()*480,Z+(R()<.5?-1:1)*(14+R()*5),1.2+R()*2.4,G,.8);
+  for(let x=AREA[0];x<AREA[2];x+=2) for(const d of [-6,6]) blob(x+R()*2,d+(R()-.5),2+R()*1.2,G,.8);                                                       // обочины
+  for(let i=0;i<700;i++) blob(-70+R()*480,Z+(R()-.5)*24,.5+R()*1.6,D,.30+R()*.35);                                                                         // проплешины с опавшей листвой
+  let pz=Z; for(let x=-72;x<408;x+=.5){ pz+=((Z+Math.sin(x*.06)*.9)-pz)*.2+(R()-.5)*.12; blob(x,pz,.62+R()*.35,D,.62); }                                    // тропа
+  const E=MISSION.evac[0]; for(let z=AREA[1];z<AREA[3];z+=.6) for(const d of [-.95,.95]) blob(E+d+(R()-.5)*.1,z,.75+R()*.25,D,.9);
+  for(const q of MISSION.rects){ const x=(q[0]+q[2])/2, z=(q[1]+q[3])/2, w=(q[2]-q[0])/2, l=(q[3]-q[1])/2, r=Math.max(w,l); g.fillStyle='#00f'; g.fillRect(q[0]-.3,q[1]-.3,w*2+.6,l*2+.6); blob(x,z,r*2.4,D,.9); for(let i=0;i<22;i++){ const a=R()*6.28,d=r*(1.1+R()*1.8); blob(x+Math.cos(a)*d,z+Math.sin(a)*d,.3+R()*.7,D,.8); } }
+  g.fillStyle='#00f'; g.fillRect(AREA[0],-4.4,600,8.8); for(const h of MISSION.huts) g.fillRect(h-3,Z-2.3,6,4.6); const w=MISSION.wounded; blob(w[0],w[2],2.4,D,1); blob(w[0],w[2],2.4,D,1);
+  const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=8; return t; }
+// земля: четыре фотографии (трава, листва, стерня, грунт) смешаны по карте. Каждая берётся в двух масштабах, чтобы не было видно повтора
+function landMat(land){ const T={grs:pic('grass_c'),grN:pic('grass_n',false),stb:pic('stubble_c'),stN:pic('stubble_n',false),drt:pic('dirt_c'),drN:pic('dirt_n',false)};
+  const m=new THREE.MeshStandardMaterial({roughness:.95,envMapIntensity:.6,normalMap:T.grN}); // normalMap нужен, чтобы движок посчитал касательные
+  m.onBeforeCompile=q=>{ q.uniforms.land={value:land}; for(const k in T) q.uniforms[k]={value:T[k]}; q.vertexShader=q.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;');
     q.fragmentShader=q.fragmentShader.replace('#include <common>',`#include <common>
-varying vec3 vW;uniform sampler2D land;float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
-vec3 fields(vec2 p,float L){p=mat2(.985,.174,-.174,.985)*p;vec2 c=vec2(floor(p.x/310.),floor((p.y+90.*h2(vec2(floor(p.x/310.),7.)))/170.));float h=h2(c);vec3 a=h<.34?vec3(.80,.69,.38):h<.56?vec3(.50,.58,.28):h<.74?vec3(.47,.37,.25):h<.88?vec3(.66,.66,.36):vec3(.86,.75,.34);return a*(.95+.05*sin(p.y*.9)*(1.-smoothstep(60.,200.,L)));}`)
-      .replace('#include <map_fragment>',`vec2 a=${inArea};float e=smoothstep(0.,.05,min(min(a.x,1.-a.x),min(a.y,1.-a.y)));vec3 near=texture2D(land,clamp(a,0.,1.)).rgb;float d=texture2D(map,vUv).r*.65+texture2D(map,vUv*.21).r*.45;
-diffuseColor.rgb*=mix(fields(vW.xz,length(vFogW)),near,e)*mix(d,1.,smoothstep(20.,160.,length(vFogW))*.8);`); }; return m; }
-// листва: качается на ветру и немного светится насквозь против солнца
-const leafMat=(sway,both)=>{ const m=new THREE.MeshLambertMaterial({vertexColors:true,color:new THREE.Color(1.25,1.25,1.25),side:both?THREE.DoubleSide:THREE.FrontSide}); m.onBeforeCompile=q=>{ q.uniforms.clock=clock;
-    q.vertexShader=q.vertexShader.replace('#include <common>','#include <common>\nuniform float clock;').replace('#include <project_vertex>',`#ifdef USE_INSTANCING
-vec3 w0=(instanceMatrix*vec4(transformed,1.)).xyz;transformed.xz+=vec2(sin(clock*1.3+w0.x*.35+w0.y*.8),cos(clock*1.1+w0.z*.4+w0.x*.2))*${sway}*(.5+transformed.y);
-#endif
-#include <project_vertex>`);
-    q.fragmentShader=q.fragmentShader.replace(/gl_FrontFacing/g,'true').replace('#include <fog_fragment>',`gl_FragColor.rgb+=diffuseColor.rgb*vec3(1.,.95,.45)*pow(max(dot(normalize(vFogW),${SUNG}),0.),4.)*.35;\n#include <fog_fragment>`); }; return m; };
-// пучки травы вокруг камеры: узор привязан к земле, цвет и густота берутся с рисунка земли
-function meadow(geo,n,S,high,ch,land,mask,tint){ const g=new THREE.InstancedBufferGeometry(); g.index=geo.index; for(const k of ['position','normal','color']) g.setAttribute(k,geo.attributes[k]); g.instanceCount=n; const A=new Float32Array(n*4); let s=7+n; const R=()=>(s=(s*16807)%2147483647)/2147483647; for(let i=0;i<n;i++) A.set([R()*S,R()*S,R(),R()],i*4); g.setAttribute('ofs',new THREE.InstancedBufferAttribute(A,4));
-  const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}), eyeP={value:new THREE.Vector3()}; m.onBeforeCompile=q=>{ Object.assign(q.uniforms,{clock,eyeP,land:{value:land},mask:{value:mask}});
-    q.vertexShader=q.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 ofs;uniform float clock;uniform vec3 eyeP;uniform sampler2D land,mask;').replace('#include <begin_vertex>',`vec3 transformed;{vec2 o=eyeP.xz+mod(ofs.xy-eyeP.xz+${S/2}.,${S}.)-${S/2}.;vec3 vW=vec3(o.x,0.,o.y);vec2 a=${inArea};
-float d=length(o-eyeP.xz),k=texture2D(mask,a).${ch};k=step(ofs.z*.9+.08,k)*smoothstep(${S/2}.,${S*.33},d)*step(0.,a.x)*step(a.x,1.)*step(0.,a.y)*step(a.y,1.);
-float t=ofs.w*6.28;vec3 p=position;p.xz=mat2(cos(t),sin(t),-sin(t),cos(t))*p.xz;p.y*=${high}*(.65+.7*fract(ofs.w*7.3));p.xz+=vec2(sin(clock*1.9+o.x*.5+o.y*.3),cos(clock*1.6+o.y*.4))*p.y*.16;
-transformed=vec3(o.x,0.,o.y)+p*k;vec3 lc=texture2D(land,a).rgb*(1.04+.30*fract(ofs.w*13.7));vColor*=${tint?`position.y>.91?${tint}*1.15:lc`:'lc'};}`);
-    q.fragmentShader=q.fragmentShader.replace(/gl_FrontFacing/g,'true'); };
+varying vec3 vW;uniform sampler2D land,grs,grN,stb,stN,drt,drN;vec3 gN;float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
+vec4 fields(vec2 p){p=mat2(.985,.174,-.174,.985)*p;vec2 c=vec2(floor(p.x/310.),floor((p.y+90.*h2(vec2(floor(p.x/310.),7.)))/170.));float h=h2(c);return h<.42?vec4(0,1,0,1.):h<.66?vec4(1,0,0,.9):h<.82?vec4(0,0,1,.8):vec4(.4,.6,0,1.1);}
+vec3 two(sampler2D t,vec2 p,float w){return mix(texture2D(t,p).rgb,texture2D(t,p.yx*.137+.3).rgb,w);}`)
+      .replace('#include <map_fragment>',`vec2 a=${inArea};float e=smoothstep(0.,.05,min(min(a.x,1.-a.x),min(a.y,1.-a.y))),L=length(vFogW),fw=smoothstep(8.,90.,L)*.6+.12;vec4 far4=fields(vW.xz);vec3 k=mix(far4.rgb,texture2D(land,clamp(a,0.,1.)).rgb,e);
+vec2 p=vW.xz;vec3 cg=two(grs,p*.42,fw),cs=two(stb,p*.36,fw),cd=two(drt,p*.40,fw);
+vec3 w=k*vec3(.35+dot(cg,vec3(.6)),.35+dot(cs,vec3(.5)),.35+dot(cd,vec3(.7)));w=pow(max(w,vec3(0.)),vec3(2.2));w/=w.r+w.g+w.b+1e-5; // более светлые камешки и стебли проступают первыми
+float v=.78+.44*n2(p*.045)+.16*(n2(p*.31)-.5);diffuseColor.rgb*=(cg*w.r+cs*w.g+cd*w.b)*v*mix(far4.a,1.,e);
+gN=(texture2D(grN,p*.42).xyz*w.r+texture2D(stN,p*.36).xyz*w.g+texture2D(drN,p*.40).xyz*w.b)*2.-1.;gN.xy*=1.1*(1.-smoothstep(20.,110.,L)*.8);`)
+      .replace('#include <normal_fragment_maps>','if(vNormal.y>-2.){vec3 wn=normalize(vec3(gN.x,gN.z,-gN.y));normal=normalize((viewMatrix*vec4(wn,0.)).xyz);}'); }; return m; }
+// листья и трава: свет проходит насквозь, обратная сторона не чернеет
+const THRU=(k)=>THREE.ShaderChunk.lights_lambert_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;',`float bk=pow(saturate(dot(-geometryViewDir,directLight.direction)),3.);vec3 irradiance=directLight.color*(saturate(dot(geometryNormal,directLight.direction)*.62+.38)*.80+vec3(.95,1.,.45)*bk*${k});`);
+const WIND='uniform float clock;vec2 wind(vec3 p){float g=.6+.4*sin(clock*.5+p.x*.05);return vec2(sin(clock*1.3+p.x*.35+p.y*.8),cos(clock*1.1+p.z*.4+p.x*.2))*g;}';
+function leafMat(){ const m=new THREE.MeshLambertMaterial({map:pic('leaf'),vertexColors:true,side:THREE.DoubleSide,alphaTest:.5,alphaToCoverage:true}); m.map.wrapS=m.map.wrapT=THREE.ClampToEdgeWrapping; m.shadowSide=THREE.DoubleSide;
+  m.onBeforeCompile=q=>{ q.uniforms.clock=clock; q.vertexShader=q.vertexShader.replace('#include <common>','#include <common>\n'+WIND).replace('#include <project_vertex>','#ifdef USE_INSTANCING\n{vec3 w0=(instanceMatrix*vec4(transformed,1.)).xyz;transformed.xz+=wind(w0)*.035+vec2(sin(clock*5.+w0.x*3.+w0.y*4.))*.010;}\n#endif\n#include <project_vertex>');
+    q.fragmentShader=q.fragmentShader.replace('#include <lights_lambert_pars_fragment>',THRU('1.5')).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);')
+      .replace('#include <alphatest_fragment>','{vec2 q=vMapUv*1024.;float lod=max(0.,.5*log2(max(dot(dFdx(q),dFdx(q)),dot(dFdy(q),dFdy(q)))));diffuseColor.a*=1.+lod*.32;}diffuseColor.a=clamp((diffuseColor.a-.5)/max(fwidth(diffuseColor.a),.0001)+.5,0.,1.);if(diffuseColor.a<.35)discard;'); }; return m; }
+const rng=s=>()=>(s=(s*16807)%2147483647)/2147483647;
+// крона: веточки с листьями заполняют коробку W, чтобы укрытие совпадало с тем, что видно. cell: какие листья взять с картинки
+function crown(seed,W,n,size,cell){ const R=rng(seed), P=[],N=[],U=[],C=[],I=[], c=V3(),d=V3(),a=V3(),b=V3(),q=V3(), ux=(cell%2)*.5, uy=cell<2?.5:0;
+  for(let i=0;i<n;i++){ const t=i*2.39996+R()*.5, y=1-2*(i+.5)/n, r=Math.sqrt(1-y*y), x=Math.cos(t)*r, z=Math.sin(t)*r, k=(Math.abs(x)**6+Math.abs(y)**6+Math.abs(z)**6)**(-1/6), deep=1-.62*R()**2.2, s=size*(.75+R()*.5);
+    d.set(x,y*.6+.25,z).add(q.set(R()-.5,R()-.6,R()-.5)).normalize(); c.set(x*k*(W[0]/2-s*.20)*deep,y*k*(W[1]/2-s*.20)*deep,z*k*(W[2]/2-s*.20)*deep); a.set(R()-.5,R()-.5,R()-.5).cross(d).normalize(); b.crossVectors(a,d);
+    const v0=P.length/3, sh=(.42+.58*Math.min(1,deep*1.05))*(.72+.30*(y+1)/2)*(.88+R()*.24); for(const [e,f,bend] of [[-.36,-.5,0],[.36,-.5,0],[-.36,.02,.10],[.36,.02,.10],[-.36,.5,-.03],[.36,.5,-.03]]){ q.copy(c).addScaledVector(a,e*s).addScaledVector(d,f*s).addScaledVector(b,bend*s); for(const [j,ax] of [[0,'x'],[1,'y'],[2,'z']]) q[ax]=clamp(q[ax],-W[j]*.53,W[j]*.53); P.push(q.x,q.y,q.z);
+      const nn=q.clone().multiply(V3(2/W[0],1.5/W[1],2/W[2])).add(V3(0,.25,0)).normalize().multiplyScalar(.8).addScaledVector(b,.35).normalize(); N.push(nn.x,nn.y,nn.z); U.push(ux+(.5+e)*.5*.94+.015,uy+(.5+f)*.5*.99+.002); C.push(sh,sh,sh); }
+    I.push(v0,v0+1,v0+3,v0,v0+3,v0+2,v0+2,v0+3,v0+5,v0+2,v0+5,v0+4); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,3)); g.setIndex(I); return g; }
+// ствол с ветками. Высота до листвы 1, дальше ветки уходят внутрь кроны. Толщина в метрах при коробке 0,45 м
+function wood(seed,birch){ const R=rng(seed), P=[],N=[],U=[],I=[]; const tube=(pts,rad,n,v0)=>{ const base=P.length/3; let L=v0; pts.forEach((p,i)=>{ const f=pts[Math.min(i+1,pts.length-1)].clone().sub(pts[Math.max(0,i-1)]); f.y*=3.25; f.normalize(); const x=V3(0,0,1).cross(f).normalize(), z=f.clone().cross(x); if(i) L+=V3(p.x-pts[i-1].x,(p.y-pts[i-1].y)*3.25,p.z-pts[i-1].z).length();
+      for(let j=0;j<=n;j++){ const a=j/n*6.2832, c=Math.cos(a),s=Math.sin(a), nx=x.clone().multiplyScalar(c).addScaledVector(z,-s), r=rad[i]*(1+(i===0?.25*Math.abs(Math.sin(a*2.5+seed)):0)); P.push(p.x+nx.x*r,p.y+nx.y*r/3.25,p.z+nx.z*r); N.push(nx.x,nx.y,nx.z); U.push(j/n*Math.max(1,Math.round(rad[Math.min(1,i)]*5)),L*.55); } });
+    for(let i=0;i<pts.length-1;i++) for(let j=0;j<n;j++){ const a=base+i*(n+1)+j; I.push(a,a+1,a+n+2,a,a+n+2,a+n+1); } };
+  const w=()=>(R()-.5)*.16, T=[V3(0,-.03,0),V3(w()*.3,.07,w()*.3),V3(w()*.6,.35,w()*.6),V3(w(),.68,w()),V3(w(),1.02,w()),V3(w()*2.5,1.45,w()*2.5),V3(w()*4,1.95,w()*4)]; tube(T,[.27,.205,.175,.155,.13,.075,.02],12,0);
+  for(let k=0;k<8;k++){ const y=.80+k*.10+R()*.05, i=T.findIndex(p=>p.y>y), o=T[i-1].clone().lerp(T[i],(y-T[i-1].y)/(T[i].y-T[i-1].y)), a=k*2.4+R(), l=(1.5-k*.09)*(.7+R()*.4), c=Math.cos(a), s=Math.sin(a), up=.16+R()*.12; tube([o,o.clone().add(V3(c*l*.35,up*.55,s*l*.35)),o.clone().add(V3(c*l*.7+w(),up*1.2,s*l*.7+w())),o.clone().add(V3(c*l,up*1.9,s*l))],[.062-k*.003,.045,.028,.008],6,0); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2)); g.setIndex(I); return g; }
+// травинки: узкие, изогнутые, часть сухих
+function tuft(seed,n,spread,w,bend,dry){ const R=rng(seed), P=[],N=[],C=[],I=[]; for(let i=0;i<n;i++){ const a=R()*6.28, d=Math.sqrt(R())*spread, x=Math.cos(a)*d, z=Math.sin(a)*d, b=R()*6.28, H=.45+R()*.55, ww=w*(.7+R()*.6), sx=Math.cos(b)*ww, sz=Math.sin(b)*ww, l=bend*H*(.3+R()), lx=-Math.sin(b)*l, lz=Math.cos(b)*l, k=P.length/3, dr=R()<dry?1:0;
+    for(const [t,q] of [[0,1],[.4,.85],[.75,.5],[1,0]]) for(const e of q?[-1,1]:[0]){ P.push(x+sx*q*e+lx*t*t,H*t*(1-.15*t*l/bend),z+sz*q*e+lz*t*t); const m=V3(-Math.sin(b)*.5+sx/ww*e*.5,1.1,Math.cos(b)*.5+sz/ww*e*.5).normalize(); N.push(m.x,m.y,m.z); const s=.34+.80*t; C.push(s*(dr?1.75:1),s*(dr?1.35:1.06),s*(dr?1.05:.85)); }
+    I.push(k,k+1,k+3,k,k+3,k+2,k+2,k+3,k+5,k+2,k+5,k+4,k+4,k+5,k+6); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,3)); g.setIndex(I); return g; }
+// пучки вокруг камеры: узор привязан к земле, густота с карты
+function meadow(geo,n,S,high,ch,land,col){ const g=new THREE.InstancedBufferGeometry(); g.index=geo.index; for(const k in geo.attributes) g.setAttribute(k,geo.attributes[k]); g.instanceCount=n; const A=new Float32Array(n*4), R=rng(7+n); for(let i=0;i<n;i++) A.set([R()*S,R()*S,R(),R()],i*4); g.setAttribute('ofs',new THREE.InstancedBufferAttribute(A,4));
+  const cards=!!geo.attributes.uv, m=cards?leafMat():new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}), eyeP={value:new THREE.Vector3()}, was=m.onBeforeCompile; m.onBeforeCompile=q=>{ if(cards) was(q); Object.assign(q.uniforms,{clock,eyeP,land:{value:land}});
+    q.vertexShader=q.vertexShader.replace('#include <common>',`#include <common>\nattribute vec4 ofs;uniform vec3 eyeP;uniform sampler2D land;${cards?'':WIND}\nfloat h3(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float n3(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h3(i),h3(i+vec2(1,0)),f.x),mix(h3(i+vec2(0,1)),h3(i+1.),f.x),f.y);}`).replace('#include <begin_vertex>',`vec3 transformed;{vec2 o=eyeP.xz+mod(ofs.xy-eyeP.xz+${S/2}.,${S}.)-${S/2}.;vec3 vW=vec3(o.x,0.,o.y);vec2 a=${inArea};
+float d=length(o-eyeP.xz),pt=n3(o*.55),k=texture2D(land,a).${ch};k=smoothstep(ofs.z*.75+.10,ofs.z*.75+.22,k)*(.55+.75*pt)*smoothstep(${(S/2).toFixed(1)},${(S*.3).toFixed(1)},d)*step(0.,a.x)*step(a.x,1.)*step(0.,a.y)*step(a.y,1.);
+float t=ofs.w*6.28;mat2 r=mat2(cos(t),sin(t),-sin(t),cos(t));vec3 p=position;p.xz=r*p.xz;p*=${high}*(.70+.6*fract(ofs.w*7.3));p.xz+=wind(vW)*p.y*.22;
+transformed=vec3(o.x,0.,o.y)+p*k;vColor.rgb*=${col}*(.80+.45*fract(ofs.w*13.7))*mix(vec3(.86,.95,.9),vec3(1.18,1.06,.95),n3(o*.21));}`);
+    if(!cards) q.fragmentShader=q.fragmentShader.replace('#include <lights_lambert_pars_fragment>',THRU('1.1')).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);'); }; m.customProgramCacheKey=()=>'meadow'+S+ch+col+high;
   const o=new THREE.Mesh(g,m); o.frustumCulled=false; o.receiveShadow=true; scene.add(o); blades.push({o,eyeP,n}); }
-// деревья кучками по 48 м, чтобы не рисовать то, что за спиной; листочки по краям только рядом
-function grove(){ const G=new Map(), o=new THREE.Object3D(), C=new THREE.Color(), one=new THREE.Color(0xffffff), rest=[]; let s=31; const R=()=>(s=(s*16807)%2147483647)/2147483647;
-  const LEAF=[0x7f9a3e,0x90a647,0x6d8c3a,0xa5ad4c,0x86993a,0xb8a040], put=(b,kind,col,ry,sc)=>{ const x=(b.min[0]+b.max[0])/2, z=(b.min[2]+b.max[2])/2, id=`${Math.floor(x/48)}|${z>0?1:0}|${kind}`; o.position.set(x,kind.startsWith('trunk')?b.min[1]:(b.min[1]+b.max[1])/2,z); o.rotation.set(0,ry,0); o.scale.set(...sc); o.updateMatrix(); (G.get(id)||G.set(id,[]).get(id)).push([o.matrix.clone(),col.clone()]); };
-  let leaf=C, birch=false;
-  for(const b of MISSION.boxes){ if(b.btr) continue; const d=[0,1,2].map(i=>b.max[i]-b.min[i]), wood=b.col===0x6a4c2e, q=(R()*4|0)*Math.PI/2;
-    if(b.leaf&&b.min[1]===0){ const v=R()*2|0, c=C.setHex(LEAF[R()*5|0]).multiplyScalar(.82+R()*.2); put(b,'bush'+v,c,q,d); put(b,'bushs'+v,c,q,d); }
-    else if(b.leaf){ const v=R()*3|0; put(b,'leaf'+v,leaf,q,d); put(b,'sprig'+v,leaf,q,d); }
-    else if(wood&&d[1]>2&&d[1]<4.2){ birch=R()<.2; const c=LEAF[R()<.07?5:R()*5|0]; leaf=new THREE.Color(c).multiplyScalar((birch?1.06:.88)+R()*.14); put(b,birch?'trunk2':'trunk'+(R()*2|0),one,R()*6.28,[d[0],d[1],d[2]]); }
-    else if(wood&&d[1]===.75) put(b,'log',one,d[0]>d[2]?0:Math.PI/2,[Math.max(d[0],d[2]),.75,.7]);
+// деревья кучками по 48 м, чтобы не рисовать то, что за спиной
+const BARK=()=>[['bark',.9],['bark',.8],['birch',1]].map(([n,k])=>new THREE.MeshStandardMaterial({map:pic(n+'_c'),normalMap:pic(n+'_n',false),normalScale:new THREE.Vector2(1.3,1.3),roughness:.95,color:new THREE.Color(k,k,k)}));
+function grove(){ const G=new Map(), o=new THREE.Object3D(), one=new THREE.Color(1,1,1), rest=[], R=rng(31), X=[{},{},{}];
+  const put=(b,kind,col,ry,sc,y)=>{ const x=(b.min[0]+b.max[0])/2, z=(b.min[2]+b.max[2])/2, id=`${Math.floor(x/48)}|${z>0?1:0}|${kind}`; o.position.set(x,y??(b.min[1]+b.max[1])/2,z); o.rotation.set(0,ry,0); o.scale.set(...sc); o.updateMatrix(); (G.get(id)||G.set(id,[]).get(id)).push([o.matrix.clone(),col.clone()]); };
+  const SH={}, mats=BARK(), lm=leafMat(); for(let c=0;c<4;c++){ SH['low'+c]=crown(100+c,[4,2.5,4],150,1.25,c); SH['top'+c]=crown(200+c,[2.5,2.2,2.5],80,1.05,c); SH['bsh'+c]=crown(300+c,[1.9,1.1,1.9],64,.72,c); } for(let i=0;i<3;i++) SH['wood'+i]=wood(400+i);
+  { const g=new THREE.CylinderGeometry(.36,.375,1,18,6).rotateZ(Math.PI/2); const p=g.attributes.position; for(let i=0;i<p.count;i++){ const f=1+.05*Math.sin(p.getX(i)*9+p.getY(i)*8); p.setY(i,p.getY(i)*f); p.setZ(i,p.getZ(i)*f); } g.computeVertexNormals(); SH.wlog=g; }
+  let cell=0, tint=one;
+  for(const b of MISSION.boxes){ if(b.btr) continue; const d=[0,1,2].map(i=>b.max[i]-b.min[i]), old=b.col===0x6a4c2e, q=(R()*4|0)*Math.PI/2, v=.85+R()*.3, t=new THREE.Color(v*(.94+R()*.16),v,v*(.9+R()*.12));
+    if(b.leaf&&b.min[1]===0) put(b,'bsh'+(R()*3|0),t.multiplyScalar(.92),q,[d[0]/1.9,d[1]/1.1,d[2]/1.9]);
+    else if(b.leaf){ const up=G.last===1; put(b,(up?'top':'low')+cell,tint,q,up?[d[0]/2.5,d[1]/2.2,d[2]/2.5]:[d[0]/4,d[1]/2.5,d[2]/4]); G.last=up?0:1; }
+    else if(old&&d[1]>2&&d[1]<4.2){ const k=R(); cell=k<.52?0:k<.74?1:k<.95?2:3; tint=t; G.last=0; put(b,'wood'+(cell>1?2:cell),new THREE.Color(v,v,v),R()*6.28,[d[0]/.42,d[1],d[2]/.42],b.min[1]); }
+    else if(old&&d[1]===.75) put(b,'wlog',one,d[0]>d[2]?0:Math.PI/2,[Math.max(d[0],d[2]),1,1]);
     else rest.push(b); }
-  const M={leaf:leafMat('.035'),sprig:leafMat('.06',true),bush:leafMat('.03'),bushs:leafMat('.05',true),trunk:SOLID,log:SOLID}, c=new THREE.Vector3();
-  for(const [id,L] of G){ const kind=id.split('|')[2], base=kind.replace(/\d/,''), src=GEO[kind], g=new THREE.BufferGeometry(); g.index=src.index; for(const k in src.attributes) g.setAttribute(k,src.attributes[k]);
-    const im=new THREE.InstancedMesh(g,M[base],L.length), box=new THREE.Box3(); L.forEach(([m,col],i)=>{ im.setMatrixAt(i,m); im.setColorAt(i,col); box.expandByPoint(c.setFromMatrixPosition(m)); }); g.boundingSphere=box.expandByScalar(4).getBoundingSphere(new THREE.Sphere()); im.receiveShadow=true; im.castShadow=!/sprig|bushs/.test(base); scene.add(im); if(/sprig|bushs/.test(base)) groves.push(im); }
+  const c=new THREE.Vector3();
+  for(const [id,L] of G){ const kind=id.split('|')[2], src=SH[kind], g=new THREE.BufferGeometry(); g.index=src.index; for(const k in src.attributes) g.setAttribute(k,src.attributes[k]); const w=kind.startsWith('w'), im=new THREE.InstancedMesh(g,w?mats[kind==='wlog'?0:+kind[4]]:lm,L.length), box=new THREE.Box3(); L.forEach(([m,col],i)=>{ im.setMatrixAt(i,m); im.setColorAt(i,col); box.expandByPoint(c.setFromMatrixPosition(m)); });
+    im.boundingSphere=box.expandByScalar(5).getBoundingSphere(new THREE.Sphere()); im.castShadow=im.receiveShadow=true; scene.add(im); }
   return rest; }
-// слабый компьютер: если кадры идут медленно, сами убавляем траву и листочки и реже считаем тени
-let slow=0, pace=16, calm=0, odd=0;
-function watch(ms,t){ if(ms>250) return; pace+=(ms-pace)*.03; if(t<calm) return; if(pace>25&&slow<2){ slow++; calm=t+4000; } }
-function nature(c){ gl.shadowMap.autoUpdate=!slow||(odd^=1)===1;  if(!wild.visible) return; for(const b of blades){ b.eyeP.value.copy(c.position); b.o.visible=c.position.y<30; b.o.geometry.instanceCount=b.n>>slow; } for(const m of groves){ const q=m.geometry.boundingSphere; m.visible=q.center.distanceTo(c.position)-q.radius<45/(1+slow); } }
+// слабый компьютер: если кадры идут медленно, сами убавляем чёткость, траву и дальность теней
+let slow=0, pace=16, calm=0;
+function watch(ms,t){ if(ms>250) return; pace+=(ms-pace)*.03; if(t<calm) return; if(pace>23&&slow<3){ slow++; calm=t+3000; pace=16; fine=[1,.85,.72,.6][slow]; sun.shadow.camera.far=[150,110,80,60][slow]; size(); } }
+function nature(c){ if(!wild.visible) return; for(const b of blades){ b.eyeP.value.copy(c.position); b.o.visible=c.position.y<34; b.o.geometry.instanceCount=b.n*[1,.75,.5,.35][slow]|0; } }
 function buildWild(){ const before=new Set(scene.children);
-  const land=paintLand(4096), mask=paintLand(1200,true), dirt=new THREE.MeshLambertMaterial({color:0x6a5236,side:THREE.DoubleSide,emissive:0x1c1409}); ground(MISSION,landMat(land),dirt,dirt,4);
-  flat(3000,8,0x77726a,0,0,.03); flat(5,3000,0x9a7d4e,MISSION.evac[0],0,.02);
-  for(let x=-600;x<900;x+=12) flat(4,.22,0xe9e4d2,x,0,.04);
-  meadow(GEO.grass,10000,48,.27,'r',land,mask); meadow(GEO.stubble,7000,48,.17,'g',land,mask); meadow(GEO.flower,420,48,.30,'r',land,mask,'mix(vec3(.95,.22,.14),vec3(1.,.96,.80),step(.35,fract(ofs.w*5.7)))');
-  // деревья из Blender, остальное (навесы, тюки, хутор, столбы) пока коробками
-  const L=grove(), im=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:0xffffff}),L.length), o=new THREE.Object3D(), c=new THREE.Color(); im.castShadow=im.receiveShadow=true; im.frustumCulled=false;
-  L.forEach((b,i)=>{ o.position.set(...[0,1,2].map(j=>(b.min[j]+b.max[j])/2)); o.scale.set(...[0,1,2].map(j=>b.max[j]-b.min[j])); o.updateMatrix(); im.setMatrixAt(i,o.matrix); im.setColorAt(i,c.setHex(b.col).multiplyScalar(.92+((i*37)%17)/100)); }); scene.add(im);
+  const land=paintLand(4096), dirt=new THREE.MeshStandardMaterial({map:pic('dirt_c'),normalMap:pic('dirt_n',false),color:0xb9b0a4,roughness:1,side:THREE.DoubleSide}); ground(MISSION,landMat(land),dirt,dirt,4);
+  flat(3000,8,0x5c5a56,0,0,.03); for(let x=-600;x<900;x+=12) flat(4,.16,0xb9b5a8,x,0,.04);
+  meadow(tuft(1,7,.75,.028,.75,.16),15000,30,.27,'r',land,'vec3(.125,.150,.045)'); meadow(tuft(3,9,1.6,.05,.7,.2),11000,84,.27,'r',land,'vec3(.130,.150,.050)');
+  meadow(tuft(2,7,.9,.028,.18,.5),9000,30,.17,'g',land,'vec3(.42,.32,.15)'); meadow(crown(500,[1.6,.9,1.6],5,1,0).translate(0,.45,0),700,44,.34,'r',land,'vec3(1.)');
+  // деревья и брёвна как настоящие, остальное (навесы, тюки, хутор, столбы) пока коробками
+  const L=grove(), im=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:0xffffff,roughness:.95}),L.length), o=new THREE.Object3D(), c=new THREE.Color(); im.castShadow=im.receiveShadow=true; im.frustumCulled=false;
+  L.forEach((b,i)=>{ o.position.set(...[0,1,2].map(j=>(b.min[j]+b.max[j])/2)); o.scale.set(...[0,1,2].map(j=>b.max[j]-b.min[j])); o.updateMatrix(); im.setMatrixAt(i,o.matrix); im.setColorAt(i,c.setHex(b.col).multiplyScalar(.75+((i*37)%17)/100)); }); scene.add(im);
   btr=vehicle('btr'); van=vehicle('van'); scene.add(btr,van);
   hero=new THREE.Group(); hero.add(part(new THREE.Group(),.46,.26,.6,0x66764f,0,.16,0),part(new THREE.Group(),.42,.2,.75,0x4b5a3c,0,.13,.68),part(new THREE.Group(),.24,.24,.24,0xe0b48c,0,.17,-.44),part(new THREE.Group(),.26,.1,.1,0xffffff,0,.24,-.5),part(new THREE.Group(),.47,.06,.16,0xffffff,0,.29,.1)); scene.add(hero);
   for(let i=0;i<22;i++){ const fire=i<12, s=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:fire?0x3a3734:0xf28c28,transparent:true,depthWrite:false})); smokes.push({s,fire,k:fire?i/12:(i-12)/10}); scene.add(s); }
@@ -1131,17 +1161,37 @@ const UPV=new THREE.Vector3(0,1,0);
 
 // ---------- видеоканал: широкий объектив ----------
 const cam=new THREE.PerspectiveCamera(88,1,.03,1600), chase=new THREE.PerspectiveCamera(60,1,.05,1600), eye=new THREE.PerspectiveCamera(75,1,.03,1600);
-const RT=gl.capabilities.isWebGL2?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget, rt=new RT(8,8,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBFormat});
-const post=new THREE.ShaderMaterial({uniforms:{t:{value:rt.texture},asp:{value:1},th:{value:1},heat:{value:0}},depthTest:false,
-  vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:`varying vec2 u;uniform sampler2D t;uniform float asp,th,heat;
-  void main(){vec2 p=(u*2.-1.)*vec2(asp,1.);
-  float R=sqrt(asp*asp+1.),r=length(p)/R;vec2 q=p*(r>.001?tan(r*th)/(r*tan(th)):th/tan(th));
-  vec2 s=q/vec2(asp,1.)*.5+.5;float ca=.0012;
-  vec3 c=vec3(texture2D(t,s+vec2(ca,0.)).r,texture2D(t,s).g,texture2D(t,s-vec2(ca,0.)).b);
-  if(heat!=0.){c=texture2D(t,s).rgb; float h=clamp(min(c.r,c.b)-c.g,0.,1.), v=mix(.08+.36*dot(c,vec3(.3,.59,.11)),.35+.65*h,smoothstep(.02,.25,h)); c=vec3(heat>0.?v:.9*(1.-v));}
-  gl_FragColor=vec4(c*(1.-.32*r*r*r),1.);}`});
-const ps=new THREE.Scene(), pc=new THREE.Camera(), quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),post); quad.frustumCulled=false; ps.add(quad);
+// картинка собирается так: сцена с большим запасом яркости, тени в щелях, свечение, потом цвет как у камеры
+const HF={type:THREE.HalfFloatType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter}, rt=new THREE.WebGLRenderTarget(8,8,{...HF,samples:4,depthTexture:new THREE.DepthTexture(8,8,THREE.UnsignedIntType)}), rAO=new THREE.WebGLRenderTarget(8,8,{depthBuffer:false}), rB=[0,1,2,3].map(()=>new THREE.WebGLRenderTarget(8,8,{...HF,depthBuffer:false}));
+const VS='varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', pass=(uniforms,fragmentShader)=>new THREE.ShaderMaterial({uniforms,vertexShader:VS,fragmentShader,depthTest:false,depthWrite:false});
+const ps=new THREE.Scene(), pc=new THREE.Camera(), quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2)); quad.frustumCulled=false; ps.add(quad);
+const run=(m,to)=>{ quad.material=m; gl.setRenderTarget(to); gl.render(ps,pc); };
+const aoP=pass({d:{value:rt.depthTexture},px:{value:new THREE.Vector2()},f:{value:new THREE.Vector4()}},`varying vec2 u;uniform highp sampler2D d;uniform vec2 px;uniform vec4 f; // f: near, far, ширина и высота кадра на расстоянии 1
+  float Z(vec2 p){return f.x*f.y/(f.y-texture2D(d,p).r*(f.y-f.x));} vec3 P(vec2 p){float z=Z(p);return vec3((p*2.-1.)*f.zw*z,-z);}
+  void main(){vec3 p=P(u);if(-p.z>90.){gl_FragColor=vec4(1.);return;}
+  vec3 r=P(u+vec2(px.x,0.))-p,l=p-P(u-vec2(px.x,0.)),t=P(u+vec2(0.,px.y))-p,b=p-P(u-vec2(0.,px.y));vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b));
+  float R=.7,a=6.283*fract(52.98*fract(dot(floor(gl_FragCoord.xy),vec2(.0671,.00584)))),o=0.,sc=min(R/(-p.z*f.w*2.),.12);
+  for(int i=0;i<10;i++){float k=(float(i)+.5)/10.;a+=2.39996;vec2 q=u+vec2(cos(a)*f.w/f.z,sin(a))*sqrt(k)*sc;vec3 v=P(q)-p;float L=length(v);o+=max(0.,dot(n,v)/(L+.001)-.12)*smoothstep(R*1.6,0.,L);}
+  gl_FragColor=vec4(vec3(clamp(1.-o*.20*(1.-smoothstep(45.,90.,-p.z)),0.,1.)),1.);}`);
+const brP=pass({t:{value:rt.texture},px:{value:new THREE.Vector2()}},`varying vec2 u;uniform sampler2D t;uniform vec2 px;void main(){vec3 c=vec3(0.);for(int i=0;i<4;i++)c+=min(texture2D(t,u+px*vec2(i%2==0?-1.:1.,i<2?-1.:1.)).rgb,vec3(12.));c*=.25;float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*smoothstep(1.1,3.,l),1.);}`);
+const blP=pass({t:{value:null},dir:{value:new THREE.Vector2()}},`varying vec2 u;uniform sampler2D t;uniform vec2 dir;void main(){vec3 c=vec3(0.);float w=0.;for(int i=-6;i<=6;i++){float g=exp(-float(i*i)/14.);c+=texture2D(t,u+dir*float(i)).rgb*g;w+=g;}gl_FragColor=vec4(c/w,1.);}`);
+const post=pass({t:{value:rt.texture},d:{value:rt.depthTexture},ao:{value:rAO.texture},b1:{value:rB[1].texture},b2:{value:rB[3].texture},ap:{value:new THREE.Vector2()},asp:{value:1},th:{value:1},mode:{value:0},f:aoP.uniforms.f},`varying vec2 u;uniform sampler2D t,ao,b1,b2;uniform highp sampler2D d;uniform float asp,th;uniform int mode;uniform vec2 ap;uniform vec4 f;
+  float Z(vec2 p){return f.x*f.y/(f.y-texture2D(d,p).r*(f.y-f.x));}
+  float AO(vec2 s){float z=Z(s),o=0.,w=0.;for(int x=-1;x<=2;x++)for(int y=-1;y<=2;y++){vec2 q=s+(vec2(x,y)-.5)*ap;float g=exp(-abs(Z(q)-z)*4./(1.+z*.1))+.001;o+=texture2D(ao,q).r*g;w+=g;}return o/w;}
+  vec3 film(vec3 x){x*=mat3(.59719,.35458,.04823,.076,.90834,.01566,.0284,.13383,.83777);x=(x*(x+.0245786)-.000090537)/(x*(.983729*x+.432951)+.238081);return clamp(x*mat3(1.60475,-.53108,-.07367,-.10208,1.10813,-.00605,-.00327,-.07276,1.07602),0.,1.);}
+  void main(){vec2 p=(u*2.-1.)*vec2(asp,1.),s=u;float R=sqrt(asp*asp+1.),r=length(p)/R;
+  if(mode>0){vec2 q=p*(r>.001?tan(r*th)/(r*tan(th)):th/tan(th));s=q/vec2(asp,1.)*.5+.5;}
+  vec3 c;if(mode>1){c=texture2D(t,s).rgb;float h=clamp(min(c.r,c.b)-c.g,0.,1.);vec3 g=pow(clamp(c*.8,0.,1.),vec3(.4545));float v=mix(.08+.36*dot(g,vec3(.3,.59,.11)),.35+.65*h,smoothstep(.02,.25,h));c=vec3(mode==2?v:.9*(1.-v));gl_FragColor=vec4(c*(1.-.32*r*r*r),1.);return;}
+  c=texture2D(t,s).rgb;if(mode==1){float ca=.0009*r;c.r=texture2D(t,s+vec2(ca,0.)).r;c.b=texture2D(t,s-vec2(ca,0.)).b;}
+  c*=AO(s);c+=texture2D(b1,s).rgb*.10+texture2D(b2,s).rgb*.10;
+  c=film(c*1.25);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,.96);c=mix(c*vec3(.96,1.,1.05),c*vec3(1.03,1.,.95),smoothstep(0.,.6,l));
+  c=mix(c*12.92,1.055*pow(max(c,vec3(.0031)),vec3(1./2.4))-.055,step(.0031308,c));c*=1.-(mode==1?.34:.16)*r*r*r;
+  c+=(fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))-.5)/255.;gl_FragColor=vec4(c,1.);}`); // последняя строчка: против полос на небе, глазу не видна
+const PZ=new THREE.Vector2();
+// mode: 0 глаза, 1 камера дрона, 2 и 3 тепловизор
+function view(c,mode){ sky.position.copy(c.position); nature(c); aoP.uniforms.f.value.set(c.near,c.far,1/c.projectionMatrix.elements[0],1/c.projectionMatrix.elements[5]); post.uniforms.mode.value=mode;
+  gl.setRenderTarget(rt); if(mode>1){ renderHeat(); run(post,null); return; } gl.render(scene,c); run(aoP,rAO);
+  const [a,b,e,g]=rB; brP.uniforms.t.value=rt.texture; brP.uniforms.px.value.set(1/rt.width,1/rt.height); run(brP,a); const bl=(x,y,dx,dy)=>{ blP.uniforms.t.value=x.texture; blP.uniforms.dir.value.set(dx/x.width,dy/x.height); run(blP,y); }; bl(a,e,1.2,0); bl(e,b,0,1.2); bl(b,e,3.5,0); bl(e,g,0,3.5); run(post,null); }
 // камеры дрона: угол обзора, а k: где в настройках лежит угол подъёма этой камеры (Q и E меняют его у каждой отдельно)
 const LENS=[{n:'обычная',fov:88,k:'cam'},{n:'тепловизор',fov:64,k:'camT'},{n:'приближение',fov:42,k:'camZ'}];
 let lens=0;
@@ -1156,12 +1206,13 @@ function renderHeat(){
   for(const [m,h,s] of warm()) h===null?col(m.material,s):mat(m,HOT(h));
   col(ring.material,1); col(tr.material,1);
   if(TR&&!TR.end){ const c=COURSE[TR.i]; col(c.m,1); col(c.f,1); }
-  const f=scene.fog.color.getHex(); sky.visible=clouds.visible=false; scene.fog.color.setHex(0x484848);
+  const f=scene.fog.color.getHex(); sky.visible=clouds.visible=false; scene.fog.color.setHex(0x484848); const env=scene.environment;
   gl.render(scene,cam);
   sky.visible=clouds.visible=true; scene.fog.color.setHex(f); undo.reverse().forEach(u=>u());
 }
+let fine=1; // доля чёткости: на слабом компьютере уменьшается сама
 function size(){ const w=innerWidth||1,h=innerHeight||1,pr=Math.min(devicePixelRatio||1,1.5),a=w/h;
-  gl.setPixelRatio(pr); gl.setSize(w,h,false); const k=Math.min(pr*1.4,2560/w); rt.setSize(w*k|0,h*k|0);
+  gl.setPixelRatio(pr); gl.setSize(w,h,false); const k=Math.min(pr*1.1,2560/w)*fine, W=w*k|0, H=h*k|0; rt.setSize(W,H); rAO.setSize(W>>1,H>>1); rB.forEach(q=>q.setSize(W>>2,H>>2)); aoP.uniforms.px.value.set(1/W,1/H); post.uniforms.ap.value.set(2/W,2/H);
   cam.fov=LENS[lens].fov*(a<1?1.13:1); for(const c of [cam,chase,eye]){c.aspect=a;c.updateProjectionMatrix();}
   post.uniforms.asp.value=a; post.uniforms.th.value=Math.atan(Math.tan(cam.fov*RAD/2)*Math.hypot(1,a)); }
 addEventListener('resize',size); size();
@@ -1648,7 +1699,7 @@ function draw(t){
   model.visible=play==='free'||!B?.snapshot()?.drone.gone; model.position.set(...drone.p); model.quaternion.set(...drone.q);
   props.forEach((p,i)=>{p.rotation.y+=(i%2?-1:1)*(.3+drone.mot[i]*2.1); if(p.blur){ p.blur.visible=drone.mot[i]>.12; p.blades.visible=!p.blur.visible; }}); clock.value=t*.001;
   const h=Math.max(0,drone.p[1]); blob.visible=model.visible; blob.position.x=drone.p[0]; blob.position.z=drone.p[2]; blob.scale.setScalar(drone.c.a*5+h*.05); blob.material.opacity=1/(1+h*.06);
-  drawBattle(t); if(running&&play==='inf'){ sky.position.copy(eye.position); gl.setRenderTarget(null); light(eye,0); nature(eye); gl.render(scene,eye); return; }
+  drawBattle(t); if(running&&play==='inf'){ view(eye,0); return; }
   const out=!running||third; let c;
   if(out){ c=chase;
     if(!running){ const a=t*.00015; cp.set(drone.p[0]+Math.sin(a+.5)*.62,drone.p[1]+.3,drone.p[2]+Math.cos(a+.5)*.62); chase.position.copy(cp); chase.lookAt(...drone.p); if(innerWidth>900) chase.setViewOffset(innerWidth,innerHeight,-innerWidth*.2,0,innerWidth,innerHeight); else chase.clearViewOffset(); }
@@ -1656,9 +1707,7 @@ function draw(t){
   } else { c=cam; const k=drone.c.a/.08; v1.set(0,.034*k,-.052*k).applyQuaternion(model.quaternion); cam.position.copy(model.position).add(v1);
     cam.quaternion.copy(model.quaternion).multiply(q1.setFromAxisAngle(v1.set(1,0,0),S[LENS[lens].k]*RAD));
     if(down){ const f=rot(drone.q,[0,0,-1]); cam.position.copy(model.position); cam.position.y-=.12*k; cam.quaternion.setFromEuler(new THREE.Euler(-72*RAD,Math.atan2(-f[0],-f[2]),0,'YXZ')); } } // камера вниз на подвесе, всегда ровно
-  sky.position.copy(c.position); { const h=c.position.y; light(c,h); nature(c); }
-  if(out){ gl.setRenderTarget(null); gl.render(scene,c); return; }
-  post.uniforms.heat.value=lens===1?(S.pal==='black'?-1:1):0; gl.setRenderTarget(rt); if(lens===1) renderHeat(); else gl.render(scene,cam); gl.setRenderTarget(null); gl.render(ps,pc);
+    view(c,out?0:lens===1?(S.pal==='black'?3:2):1);
 }
 function frame(t){ requestAnimationFrame(frame); if(window.HOLD) return; if(running) watch(t-last,t); const dt=Math.min(.05,(t-last)/1000||0); last=t; tick(dt); draw(t); }
 requestAnimationFrame(frame);
