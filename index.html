@@ -175,6 +175,7 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
     <label>Мышь от себя — нос вверх<input id="s-inv" type="checkbox"></label>
     <label>Тепловизор: тёплое<select id="s-pal"><option value="white">белым</option><option value="black">чёрным</option></select></label>
     <label>Метка, куда упадёт граната<input id="s-aim" type="checkbox"></label>
+    <label>За пехоту: стрелка, откуда летит дрон<input id="s-arrow" type="checkbox"></label>
     <label>Подсказки в полёте<input id="s-tips" type="checkbox"></label>
     <label>Громкость голоса<input id="s-voice" type="range" min="0" max="2" step="0.1"></label>
     <label>Громкость<input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
@@ -880,12 +881,12 @@ class Mirror {
 const $ = id => document.getElementById(id);
 let play='free', B=null; // play: free полёт, inf бой за пехоту, drone бой за дрон
 // ---------- настройки ----------
-const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,role:'0',lesson:'1',camT:15,camZ:10,pal:'white',diff:'normal',voice:1,name:'',map:'mission',vol:.4,pad:null};
+const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,arrow:true,role:'0',lesson:'1',camT:15,camZ:10,pal:'white',diff:'normal',voice:1,name:'',map:'mission',vol:.4,pad:null};
 try { const old=JSON.parse(localStorage.getItem('fpv')||'{}'); if (!old.camSet&&(old.auto||old.cam===15)) delete old.cam; // угол из старых версий: берём новый обычный
   delete old.auto; Object.assign(S, old); } catch {}
 S.camSet=true; // угол уже новый, больше не трогать
 const save = () => { try { localStorage.setItem('fpv', JSON.stringify(S)); } catch {} };
-for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','role','lesson','pal','diff','voice']) {
+for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','arrow','role','lesson','pal','diff','voice']) {
   const el = $('s-'+k), box = el.type==='checkbox';
   box ? el.checked=S[k] : el.value=S[k];
   el.addEventListener('input', () => {
@@ -1249,17 +1250,30 @@ $('goTrain').addEventListener('click',startTrain); $('goEasy').addEventListener(
 let au=null;
 function audio(){ if(au){au.x.resume?.();return;} try{
   const x=new (window.AudioContext||window.webkitAudioContext)(), out=x.createGain(); out.gain.value=0; out.connect(x.destination);
-  const lp=x.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600; const mg=x.createGain(), pan=x.createStereoPanner(); lp.connect(mg).connect(pan).connect(out);
-  const os=[0,1,2,3].map(()=>{const o=x.createOscillator(),g=x.createGain();o.type='sawtooth';g.gain.value=0;o.connect(g).connect(lp);o.start();return{o,g};});
+  const lp=x.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600; const mg=x.createGain(), er=ears(x,out); lp.connect(mg).connect(out);
+  const os=[0,1,2,3].map(()=>{const o=x.createOscillator(),g=x.createGain();o.type='sawtooth';g.gain.value=0;o.connect(g).connect(lp);g.connect(er.in);o.start();return{o,g};});
   const b=x.createBuffer(1,x.sampleRate*2,x.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  au={x,out,os,buf:b,mg,pan}; }catch{ au=null; } }
-function sound(){ if(!au) return; const t=au.x.currentTime,k=drone.c.R>.1?.45:1; au.out.gain.setTargetAtTime(running?S.vol:0,t,.05);
+  au={x,out,os,buf:b,mg,ears:er}; }catch{ au=null; } }
+function sound(){ if(!au) return; const t=au.x.currentTime,k=(drone.c.R>.1?.45:1)*doppler; au.out.gain.setTargetAtTime(running?S.vol:0,t,.05);
   au.os.forEach((s,i)=>{const m=drone.mot[i]; s.o.frequency.setTargetAtTime((50+1600*m+i*7)*k,t,.045); s.g.gain.setTargetAtTime(.012+.075*m*m,t,.05);}); } // плавно: дрожь тяги не должна трещать
 
 function noiseBurst(vol,freq,len,delay){ if(!au||!S.vol) return; const x=au.x,t=x.currentTime+delay,n=x.createBufferSource(),f=x.createBiquadFilter(),g=x.createGain(); n.buffer=au.buf; f.type='lowpass'; f.frequency.setValueAtTime(freq,t); f.frequency.exponentialRampToValueAtTime(60,t+len); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+len); n.connect(f).connect(g).connect(au.out); n.start(t,Math.random()); n.stop(t+len); }
-// в бою за пехоту дрон слышно с той стороны, где он летит
-function hearing(){ if(!au) return; const t=au.x.currentTime; if(play!=='inf'||!running){ au.mg.gain.setTargetAtTime(1,t,.05); au.pan.pan.setTargetAtTime(0,t,.05); return; }
-  const e=B.eye(B.sol[me]), x=drone.p[0]-e[0], z=drone.p[2]-e[2], L=dist(e,drone.p), a=wrap(Math.atan2(-x,-z)-look.y); au.mg.gain.setTargetAtTime(B.alive?Math.min(1.4,13/(L+4)):0,t,.05); au.pan.pan.setTargetAtTime(-Math.sin(a)*.9,t,.05); }
+// в бою за пехоту дрон слышно с той стороны, где он летит. Звук проходит через модель головы (HRTF): уши слышат его с разной
+// громкостью, задержкой и тембром. Модель усреднённая, перед и зад в ней легко спутать, поэтому разницу усиливаем сами:
+// спереди звук звонче (4 кГц), сзади заметно глуше, сверху добавляется верх (8 кГц). Шума нет, только моторы
+function ears(x,out){ const f=(type,freq,Q=1)=>{ const q=x.createBiquadFilter(); q.type=type; q.frequency.value=freq; q.Q.value=Q; return q; }, r={in:x.createGain(),front:f('peaking',4000,.9),back:f('peaking',900,.9),dull:f('highshelf',2200),top:f('peaking',8000,1.1),air:f('lowpass',14000,.5),vol:x.createGain(),head:x.createPanner(),side:x.createStereoPanner(),lim:x.createWaveShaper()};
+  r.lim.curve=Float32Array.from({length:2049},(_,i)=>Math.tanh((i/1024-1)*5)*.95); // у самого уха громко, но без хрипа
+  r.vol.gain.value=0; r.head.panningModel='HRTF'; r.head.rolloffFactor=0; r.head.positionZ.value=-2;
+  r.in.connect(r.front).connect(r.back).connect(r.dull).connect(r.top).connect(r.air).connect(r.vol).connect(r.lim).connect(r.head).connect(r.side).connect(out); return r; }
+let doppler=1;
+function hearing(){ if(!au) return; const t=au.x.currentTime, r=au.ears, to=(p,v,s=.035)=>p.setTargetAtTime(v,t,s);
+  if(play!=='inf'||!running||!B.alive){ to(au.mg.gain,play==='inf'?0:1,.05); to(r.vol.gain,0,.05); doppler=1; return; }
+  const e=B.eye(B.sol[me]), d=[0,1,2].map(i=>drone.p[i]-e[i]), L=Math.max(.5,Math.hypot(...d)), cy=Math.cos(look.y), sy=Math.sin(look.y), cp=Math.cos(look.p), sp=Math.sin(look.p);
+  const R=(d[0]*cy-d[2]*sy)/L, f0=(-d[0]*sy-d[2]*cy)/L, F=f0*cp+d[1]/L*sp, U=d[1]/L*cp-f0*sp, back=Math.max(0,-F); // вправо, вперёд, вверх относительно взгляда
+  to(au.mg.gain,0,.05); to(r.vol.gain,Math.min(5,(75/(L+5))**.9)/5); // дальше тише, но до сотни метров слышно
+  to(r.head.positionX,R*2); to(r.head.positionY,U*2); to(r.head.positionZ,-F*2); to(r.side.pan,R*.8);
+  to(r.front.gain,7*Math.max(0,F)); to(r.back.gain,5*back); to(r.dull.gain,-16*back); to(r.top.gain,9*Math.max(0,U)); to(r.air.frequency,clamp(15000-85*L,5000,15000));
+  doppler=343/(343+clamp(1.5*(drone.v[0]*d[0]+drone.v[1]*d[1]+drone.v[2]*d[2])/L,-90,90)); } // летит к тебе: тон выше, от тебя: ниже
 const click=()=>noiseBurst(.5,3000,.06,0), bang=L=>noiseBurst(Math.min(3,60/(L+10)),1400,1.3,L/343); // звук доходит с опозданием
 
 // ---------- метка поверх картинки с учётом широкого объектива; side: показывать стрелку, если цель за краем экрана ----------
@@ -1376,7 +1390,7 @@ function osd(){
 // ---------- бой: картинка и нажатия. Правила живут в блоке game, здесь их нет ----------
 let me=0, trig=false, nextT=null, overT=0, diedT=0, hurtA=0, hmA=0;
 const NAMES={racer:'лёгкий',heavy:'тяжёлый',bomber:'со сбросом'};
-const FT={inf:[['Дрон прилетит через пару секунд. Красная стрелка у прицела показывает, откуда жужжит.',()=>tipT>7],
+const FT={inf:[['Слушай, откуда жужжит дрон: спереди звук звонче, сзади глуше. Лучше всего в наушниках.',()=>tipT>7],
   ['Дробовик бьёт до 25 м, сеть до 20. Пулемёт достаёт дальше, но с рук его сильно уводит.',()=>tipT>8],
   ['За пулемёт: подойди вплотную к краю траншеи и нажми X, он встанет на сошки. Высоко задрать ствол с них нельзя.',()=>tipT>8],
   ['Дрон пикирует? Стреляй до последнего, потом жми C. Раненые лечатся под большими навесами сзади.',()=>tipT>8],['Клавиши 1, 2, 3 меняют бойца.',()=>false]],
@@ -1398,14 +1412,13 @@ const men=WEAPONS.map((w,i)=>{ const g=new THREE.Group(), o={g,legs:[part(g,.15,
   const [body,vest,head,helm]=o.top.children, arm=o.arm.children.at(-1); o.heat=[...o.legs.map(m=>[m,.7]),[body,.8],[vest,.65],[head,1],[helm,.55],[arm,.9]]; q.traverse(m=>{ if(m.isMesh){ m.userData.gun=true; o.heat.push([m,.3]); } });
   return o; });
 const tr=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xfff2a0})); tr.geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(400*6),3)); tr.frustumCulled=false; tr.visible=false; scene.add(tr);
-const led=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:0xff2a1a,sizeAttenuation:false,transparent:true,depthWrite:false,fog:false})); led.visible=false; scene.add(led);
 const wrapNet=new THREE.Mesh(new THREE.IcosahedronGeometry(.3,1),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); wrapNet.visible=false; scene.add(wrapNet);
 const flying=new Map(); // сети и гранаты по номеру
 function hudMode(){ const inf=play==='inf'; $('sticks').hidden=$('hrz').hidden=inf; $('osd').classList.toggle('fly',!inf); $('cross').hidden=inf; $('ret').hidden=!inf; $('spd').hidden=$('alt').hidden=false; $('hear').hidden=$('mk').hidden=true; $('bt').textContent=''; $('hit').textContent=''; $('warn').textContent=''; $('hurt').style.opacity=$('hm').style.opacity=0; tipI=0; tipT=0; }
 function startBattle(side,net,map){ endTrain(); endBattle(); if(!net&&NET.on) return; useMap(map); const mission=map==='mission'; play=side; third=down=false; setLens(0); bipod=null; for(const b of bombs) scene.remove(b.mesh); bombs.length=0;
   B=net&&!NET.host?new Mirror(drone,{boxes,wind:net.wind},net.slot):new Battle(drone,{boxes,mission,wind:+S.wind,diffInf:side==='drone'&&!net?S.diff:'normal',diffDrone:side==='inf'&&!net?S.diff:'normal'}); me=net&&side==='inf'?net.slot:net?0:WEAPONS[S.role]?+S.role:0; look.y=mission?-Math.PI/2:Math.PI; look.p=mission?0:.2; overT=0; diedT=0; nextT=null; ms.x=ms.y=acc.r=acc.p=0; realGas=.4;
   men.forEach(o=>{o.dead=null;o.g.rotation.set(0,0,0);o.g.visible=true;}); hudMode(); go(); }
-function endBattle(){ B=null; useMap('trench'); $('goal').hidden=$('act').hidden=$('mk2').hidden=true; men.forEach(o=>{o.g.visible=o.gun.visible=false;}); for(const m of flying.values()) scene.remove(m); flying.clear(); tr.visible=led.visible=wrapNet.visible=ring.visible=false; drone.cut=false; $('resume').hidden=true; $('vox').textContent=''; }
+function endBattle(){ B=null; useMap('trench'); $('goal').hidden=$('act').hidden=$('mk2').hidden=true; men.forEach(o=>{o.g.visible=o.gun.visible=false;}); for(const m of flying.values()) scene.remove(m); flying.clear(); tr.visible=wrapNet.visible=ring.visible=false; drone.cut=false; $('resume').hidden=true; $('vox').textContent=''; }
 $('goInf').addEventListener('click',()=>startBattle('inf')); $('goDrone').addEventListener('click',()=>startBattle('drone'));
 $('msInf').addEventListener('click',()=>startBattle('inf',null,'mission')); $('msDrone').addEventListener('click',()=>startBattle('drone',null,'mission'));
 let bipod=null; // пулемёт на сошках: направление, в котором их поставили. X ставит и снимает, шаг или приседание снимают
@@ -1489,7 +1502,7 @@ function fightHud(N,dt){
   put('spd',`${Math.ceil(s.hp)}<small>здоровье</small>`); put('alt',`${s.ammo}/${w.mag}<small>${s.rl>0?'перезарядка':'патроны'}${w.bipod?(s.bip>=1?'<br>на сошках':s.bip>0?'<br>ставлю сошки':canRest(s.p,look.y)?'<br>X: сошки':''):''}</small>`);
   const near=N.bombs.some(b=>Math.hypot(b.p[0]-s.p[0],b.p[2]-s.p[2])<8); $('warn').textContent=near?'ГРАНАТА СВЕРХУ!':inDugout(s.p[0],s.p[2])&&s.hp<100&&s.hp>0&&!s.down?'лечишься':'';
   const sp=spreadOf(w,s)*1.7, px=Math.max(10,Math.tan(sp*RAD)/Math.tan(eye.fov*RAD/2)*innerHeight), R=$('ret'); R.style.width=R.style.height=px+'px';
-  const e=[s.p[0],s.p[1]+s.h,s.p[2]], L=dist(e,D.p), a=wrap(Math.atan2(-(D.p[0]-e[0]),-(D.p[2]-e[2]))-look.y), h=$('hear'); h.hidden=!D.alive||L>95||Math.abs(a)<.35; if(!h.hidden){ h.style.transform=`rotate(${-a}rad)`; h.style.opacity=clamp(1.25-L/95,.25,1); } }
+  const e=[s.p[0],s.p[1]+s.h,s.p[2]], L=dist(e,D.p), a=wrap(Math.atan2(-(D.p[0]-e[0]),-(D.p[2]-e[2]))-look.y), h=$('hear'); h.hidden=!S.arrow||!D.alive||L>95||Math.abs(a)<.35; if(!h.hidden){ h.style.transform=`rotate(${-a}rad)`; h.style.opacity=clamp(1.25-L/95,.25,1); } }
 function drawBattle(t){ if(!B||!B.snapshot()) return; const N=B.snapshot(), inf=play==='inf'&&running; if(N.ms) drawMission(N.ms,t);
   N.sol.forEach((s,i)=>{ const o=men[i]; o.kick*=.8;
     if(o.dead){ const p=o.g.position, d=o.dead, h=1/60; if(running){ d.v[1]-=G*h; const nx=p.x+d.v[0]*h,nz=p.z+d.v[2]*h, y=p.y+d.v[1]*h, fl=groundAt(nx,nz)+.2; if(y<fl){ p.y=Math.max(fl,p.y>fl-.1?fl:p.y); d.v=[d.v[0]*.6,-d.v[1]*.3,d.v[2]*.6]; d.w=d.w.map(x=>x*.5); } else p.y=y; p.x=nx; p.z=nz; o.g.rotation.x+=d.w[0]*h; o.g.rotation.y+=d.w[1]*h; o.g.rotation.z+=d.w[2]*h; } o.g.visible=true; o.gun.visible=false; return; }
@@ -1500,7 +1513,6 @@ function drawBattle(t){ if(!B||!B.snapshot()) return; const N=B.snapshot(), inf=
   const seen=new Set(); for(const b of N.nets){ seen.add(b.id); let m=flying.get(b.id); if(!m){ m=new THREE.Mesh(new THREE.PlaneGeometry(1.8,1.8,7,7),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); scene.add(m); flying.set(b.id,m); } m.position.set(...b.p); m.scale.setScalar(b.r); m.lookAt(b.p[0]+b.v[0],b.p[1]+b.v[1],b.p[2]+b.v[2]); }
   for(const b of N.bombs){ seen.add(b.id); let m=flying.get(b.id); if(!m){ m=grenade(); scene.add(m); flying.set(b.id,m); } m.position.set(...b.p); }
   for(const [id,m] of flying) if(!seen.has(id)){ scene.remove(m); flying.delete(id); }
-  led.visible=inf&&N.drone.alive&&Math.sin(t*.02)>-.6; led.position.set(...N.drone.p); led.scale.setScalar(.014);
   wrapNet.visible=N.drone.netted&&!N.drone.gone; wrapNet.position.set(...N.drone.p); wrapNet.scale.setScalar(drone.c.a/.08*.7); }
 
 // ---------- СЕТЬ: комнаты, лобби, голос. Хозяин комнаты ведёт бой у себя, гости шлют нажатия ----------
