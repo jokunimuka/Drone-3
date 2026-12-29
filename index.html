@@ -44,7 +44,6 @@ details li{margin-bottom:8px}ul{padding-left:20px;margin:8px 0}
 label{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center;min-height:44px}
 select{min-height:44px;border:2px solid #cfc9b2;border-radius:10px;background:#fff;padding:0 10px}
 input[type=range]{accent-color:var(--sky);width:100%}input[type=checkbox]{width:22px;height:22px;accent-color:var(--sky)}
-#padbox{padding-top:8px}
 @media(max-width:700px){#goal{top:90px;max-width:none;width:calc(100% - 32px)}#tip{top:90px;width:calc(100% - 32px)}#menu{padding:12px}#card{padding:20px}}
 .craft b{font-weight:600}
 #hit{left:0;right:0;top:34%;text-align:center;font-size:20px}
@@ -64,11 +63,15 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
 .pl{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;border-radius:10px;border-left:6px solid transparent;overflow-wrap:anywhere}.pl:nth-child(odd){background:#f1edde}.talk{border-left-color:#e0402f}
 #vox{right:24px;bottom:20px;text-align:right;font-size:14px;white-space:pre}
 #hm{left:50%;top:50%;transform:translate(-50%,-50%) rotate(45deg);width:34px;height:34px;opacity:0;background:linear-gradient(#fff,#fff) center/34px 3px no-repeat,linear-gradient(#fff,#fff) center/3px 34px no-repeat}
+/* пульт */
+#rcw{left:0;right:0;top:62%;text-align:center;font-size:20px}#rcpic{width:230px;height:104px;display:block;margin:8px 0}#rchelp{margin:0 0 10px;padding-left:22px}#rchelp li{margin-bottom:6px}
+#rcwiz{background:#f1edde;border-radius:12px;padding:14px 16px;margin:8px 0}#rcwiz p{margin:6px 0}#rcwiz b{font-size:18px}#rc a{color:#1c5fa3}
+.swr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:4px 0}.swr b{font-weight:600;font-size:14px;text-align:right}
 </style></head><body>
 <canvas id="view"></canvas>
 <div id="osd" class="fly" hidden>
   <div id="tl"></div><div id="tr"></div><div id="spd"></div><div id="alt"></div>
-  <div id="warn"></div><div id="hit"></div><div id="tip" hidden></div><div id="cross"></div><div id="hurt"></div><div id="bt"></div><div id="ret" hidden></div><div id="hear" hidden></div><div id="hm"></div><div id="mk" hidden></div><div id="mk2" hidden></div><div id="goal" hidden></div><div id="act" hidden><span></span><i></i></div><div id="vox"></div><canvas id="hrz" width="840" height="800"></canvas><canvas id="sticks" width="460" height="208"></canvas>
+  <div id="warn"></div><div id="rcw"></div><div id="hit"></div><div id="tip" hidden></div><div id="cross"></div><div id="hurt"></div><div id="bt"></div><div id="ret" hidden></div><div id="hear" hidden></div><div id="hm"></div><div id="mk" hidden></div><div id="mk2" hidden></div><div id="goal" hidden></div><div id="act" hidden><span></span><i></i></div><div id="vox"></div><canvas id="hrz" width="840" height="800"></canvas><canvas id="sticks" width="460" height="208"></canvas>
 </div>
 <div id="menu"><div id="card">
   <h1 id="ttl">FPV-полигон</h1>
@@ -146,6 +149,24 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
     <li>Граната летит вперёд с той же скоростью, что и дрон, поэтому на ходу сбрасывай заранее. Гранаты пополняются на стартовой площадке.</li>
     <li>Камера задрана вверх, чтобы на скорости смотреть вперёд, а не в землю. Быстрее летишь — ставь угол больше (E), зависаешь над целью — меньше (Q).</li>
   </ul></details>
+  <details id="rc"><summary>Пульт (RadioMaster и другие)</summary>
+    <p id="rcstate"></p>
+    <p id="rcblock" hidden>Эта страница не пускает к себе пульты. С пультом играй по адресу <a href="https://jokunimuka.github.io/Drone-3/" target="_blank" rel="noopener">jokunimuka.github.io/Drone-3</a>.</p>
+    <ol id="rchelp">
+      <li>Включи пульт и только потом подключи его к компьютеру кабелем USB. Кабель нужен с передачей данных, не только для зарядки.</li>
+      <li>На экране пульта выбери «USB Joystick (HID)».</li>
+      <li>Пошевели стиками. Игра увидит пульт сама.</li>
+      <li>Не видит? Попробуй другой разъём на пульте и другой кабель, потом обнови страницу. Лучше всего работает в Chrome или Edge.</li>
+    </ol>
+    <div id="rcbody" hidden>
+      <canvas id="rcpic" width="460" height="208"></canvas>
+      <div id="rcwiz" hidden><b id="rcstep" role="status"></b><p id="rcnote"></p><div class="row"><button id="rcnext" class="main">Дальше</button><button id="rcno">Отмена</button></div></div>
+      <button id="rcgo">Настроить</button>
+      <label id="rconl">Летать с пульта, мышь не наклоняет дрон<input id="rcon" type="checkbox"></label>
+      <div id="rcsw"><h2>Тумблеры</h2><p>Нажми «Назначить» и переведи тумблер в положение «включено». Камеры удобно повесить на тумблер с тремя положениями.</p><div id="rcswitches"></div>
+        <p>Игра не видит тумблер? На пульте он ещё не выведен на канал: открой MODEL, страницу MIXES, добавь на свободный канал с 5 по 16 источник SA, SB или другой тумблер.</p></div>
+    </div>
+  </details>
   <details><summary>Настройки</summary>
     <label>Газ в акро<select id="s-gas"><option value="assist">Отпустил — держит вес</option><option value="real">Как на пульте: где оставил, там и стоит</option></select></label>
     <label>Угол камеры<input id="s-cam" type="range" min="0" max="50" step="5"></label>
@@ -157,7 +178,6 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
     <label>Подсказки в полёте<input id="s-tips" type="checkbox"></label>
     <label>Громкость голоса<input id="s-voice" type="range" min="0" max="2" step="0.1"></label>
     <label>Громкость<input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
-    <div id="padbox"><p id="padinfo">Геймпад или пульт: подключи по USB и пошевели стиком.</p><button id="padset" hidden>Настроить стики</button></div>
   </details>
 </div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -1121,45 +1141,104 @@ addEventListener('contextmenu',e=>{ if(running) e.preventDefault(); });
 function lock(){ try{ const p=canvas.requestPointerLock?.(); p?.catch?.(()=>{}); }catch{} }
 document.addEventListener('pointerlockchange',()=>{ const l=document.pointerLockElement===canvas; if(locked&&!l&&running) pause(); locked=l; });
 
-// геймпад или пульт
-let pads=[], padUsed=false, wiz=null;
-function readPad(){ try{ pads=[...navigator.getGamepads()].filter(Boolean); }catch{ pads=[]; }
-  const p=pads.find(p=>p.axes.length>=4); if(!p) return null;
-  // у пультов порядок каналов обычно: крен, тангаж, газ, рыскание
-  const m=S.pad?.id===p.id?S.pad.map:p.mapping==='standard'?{gas:[1,-1],yaw:[0,1],pitch:[3,-1],roll:[2,1]}:{roll:[0,1],pitch:[1,1],gas:[2,1],yaw:[3,1]};
-  const o={id:p.id,raw:p.axes}; for(const k in m){ const v=(p.axes[m[k][0]]||0)*m[k][1],a=Math.abs(v); o[k]=a<.06?0:Math.sign(v)*(a-.06)/.94; } return o; }
-const WIZ=[['gas','Держи левый стик внизу и отпусти правый, потом подними левый до упора ВВЕРХ'],['yaw','Левый стик до упора ВПРАВО'],['pitch','Правый стик до упора ВВЕРХ (от себя)'],['roll','Правый стик до упора ВПРАВО']];
-$('padset').addEventListener('click',()=>{ const p=readPad(); if(p) wiz={i:0,map:{},id:p.id,base:[...p.raw],wait:0}; });
-setInterval(()=>{ if(running) return; const p=readPad(); $('padset').hidden=!p;
-  if(!p){ wiz=null; $('padinfo').textContent='Геймпад или пульт: подключи по USB и пошевели стиком.'; return; }
-  if(!wiz){ $('padinfo').textContent='Подключено: '+p.id.slice(0,50); return; }
-  const used=Object.values(wiz.map).map(m=>m[0]);
-  if(wiz.wait){ // ждём, пока стик отпустят
-    if(--wiz.wait===0) wiz.base=[...p.raw]; $('padinfo').textContent='Есть! Верни стики в середину…'; return; }
-  $('padinfo').textContent=`${wiz.i+1} из 4. ${WIZ[wiz.i][1]}`;
-  let b=-1,bv=.5; p.raw.forEach((v,i)=>{ const d=Math.abs(v-wiz.base[i]); if(!used.includes(i)&&d>bv){b=i;bv=d;} });
-  if(b>=0&&Math.abs(p.raw[b])>.6){ wiz.map[WIZ[wiz.i][0]]=[b,Math.sign(p.raw[b]-wiz.base[b])]; wiz.i++; wiz.wait=20;
-    if(wiz.i===4){ S.pad={id:wiz.id,map:wiz.map}; save(); wiz=null; } }
-},80);
+// ---------- пульт или геймпад ----------
+// Пульт с EdgeTX (RadioMaster и другие) по USB виден как джойстик: каналы 1-8 это оси, 9-32 кнопки.
+// Настройка живёт в S.pad: map: какая ось за что отвечает {i ось, s знак, lo, c, hi: крайние точки и середина}, sw: тумблеры, on: летать с пульта
+let padUsed=false, padBlocked=false, wiz=null, learn=null, gasOk=false, gasSide=0, padLost=false;
+const AX=(i,s)=>({i,s,lo:-1,c:0,hi:1}), RC=['gas','yaw','pitch','roll'];
+if(S.pad?.map) for(const k of RC) if(Array.isArray(S.pad.map[k])) S.pad.map[k]=AX(...S.pad.map[k]); // настройка из старой версии
+const isRadio=p=>p.mapping!=='standard';
+function findPad(){ let a=[]; try{ a=[...navigator.getGamepads()].filter(p=>p&&p.axes.length>=4); padBlocked=false; }catch{ padBlocked=true; }
+  return a.find(p=>p.id===S.pad?.id)||a.find(p=>/EdgeTX|OpenTX|Radiomaster|1209/i.test(p.id))||a[0]||null; }
+const padSet=p=>S.pad?.id===p.id&&S.pad.map?.gas; // этот пульт уже настроен
+function readPad(){ const p=findPad(); if(!p) return null; const radio=isRadio(p);
+  // обычный порядок каналов у пультов: крен, тангаж, газ, рыскание
+  const m=padSet(p)?S.pad.map:radio?{roll:AX(0,1),pitch:AX(1,1),gas:AX(2,1),yaw:AX(3,1)}:{gas:AX(1,-1),yaw:AX(0,1),pitch:AX(3,-1),roll:AX(2,1)}, dz=radio?.015:.06, o={id:p.id,radio,raw:p.axes,btn:p.buttons};
+  for(const k of RC){ const q=m[k], v=p.axes[q.i]||0;
+    if(k==='gas'&&radio){ o.gas=clamp(((v-q.lo)/(q.hi-q.lo)*2-1)*q.s,-1,1); continue; } // у газа нет пружины, середина не важна
+    const n=clamp((v-q.c)/(v>q.c?q.hi-q.c:q.c-q.lo)*q.s,-1,1), a=Math.abs(n); o[k]=a<dz?0:Math.sign(n)*(a-dz)/(1-dz); }
+  return o; }
+const rcOn=p=>!!p&&(p.radio?(padSet(p)?S.pad.on!==false:padUsed):padUsed);
+let rcNow=false; const gasMode=()=>rcNow==='radio'?'real':S.gas; // с пультом в акро газ всегда как на настоящем дроне
+
+// тумблеры: что можно повесить. Клавиатура при этом продолжает работать
+const SW=[['drop','Сброс гранаты и подрыв'],['mode','Стабилизация / акро'],['lens','Камера: обычная, тепловизор, приближение'],['down','Камера вниз'],['reset','На старт']];
+const press=code=>{ for(const t of ['keydown','keyup']) window.dispatchEvent(new KeyboardEvent(t,{code})); };
+// положение тумблера: 0, 1, 2. У кнопки только 0 и 2
+const swPos=(p,q)=>{ if(q.b!==undefined) return !!p.btn[q.b]?.pressed===q.on?2:0; const v=(p.raw[q.a]||0)*q.s; return v<-.33?0:v>.33?2:1; };
+const swWas={};
+function switches(p){ for(const [k] of SW){ const q=padSet(p)&&S.pad.sw?.[k]; if(!q){ delete swWas[k]; continue; }
+    const v=swPos(p,q), w=swWas[k]; swWas[k]=v; if(w===undefined||w===v) continue; const on=v===2;
+    if(k==='drop'&&on) press('KeyF'); if(k==='reset'&&on) press('KeyR');
+    if(k==='mode'&&(mode==='acro')!==on) press('KeyV'); if(k==='down'&&down!==on) press('KeyX');
+    if(k==='lens'){ const n=q.b!==undefined?on?1:0:v; if(n!==lens){ setLens(n); third=false; say('Камера: '+LENS[n].n); } } } }
+// Газ на пульте стоит там, где его оставили, а дрон может появиться уже в воздухе. Поэтому держим высоту, пока стик не дойдёт до нужного места
+function regrab(){ gasOk=false; gasSide=0; }
+function padGas(p,want){ const d=p.gas-want, s=Math.sign(d); if(!gasOk&&(Math.abs(d)<.1||gasSide&&s!==gasSide)) gasOk=true; gasSide=s; return gasOk?p.gas:want; }
+function gasHint(p){ const t=!p||gasOk||drone.touch&&mode==='easy'||drone.crashed||play==='inf'?'':gasSide<0?'Подними стик газа, дрон ждёт':'Опусти стик газа, дрон ждёт'; if($('rcw').textContent!==t) $('rcw').textContent=t; }
 
 function toward(v,t,r){ return v<t?Math.min(t,v+r):Math.max(t,v-r); }
 function input(dt){
   const K=(a,b)=>(keys[a]?1:0)-(keys[b]?1:0), p=readPad();
-  if(p&&(Math.abs(p.roll)+Math.abs(p.pitch)+Math.abs(p.yaw)>.2)) padUsed=true;
-  ks.r=toward(ks.r,K('ArrowRight','ArrowLeft')*(mode==='easy'?.65:.55),dt*5); ks.p=toward(ks.p,K('ArrowUp','ArrowDown')*(mode==='easy'?.65:.55),dt*5);
-  ks.y=toward(ks.y,K('KeyD','KeyA')*(mode==='easy'?.75:.5),dt*6); const g=K('KeyW','KeyS'); ks.g=toward(ks.g,g,dt*(g?3.2:5));
-  const dz=v=>Math.abs(v)<.06?0:Math.sign(v)*(Math.abs(v)-.06)/.94, P=padUsed&&p?p:{roll:0,pitch:0,yaw:0,gas:0};
+  if(p&&!padSet(p)&&(Math.abs(p.roll)+Math.abs(p.pitch)+Math.abs(p.yaw)>.2)) padUsed=true;
+  if(p&&!p.radio&&(Math.abs(p.roll)+Math.abs(p.pitch)+Math.abs(p.yaw)>.2)) padUsed=true;
+  const on=rcOn(p), was=rcNow; rcNow=on?p.radio?'radio':'pad':false; if(rcNow!==was) regrab();
+  if(was==='radio'&&!p&&!padLost){ padLost=true; say('Пульт отключился, веди клавиатурой'); } if(p) padLost=false;
+  if(rcNow==='radio') ms.x=ms.y=acc.r=acc.p=0; // случайно задетая мышь не должна наклонять дрон
+  if(p&&on) switches(p);
   const easy=mode==='easy';
+  ks.r=toward(ks.r,K('ArrowRight','ArrowLeft')*(easy?.65:.55),dt*5); ks.p=toward(ks.p,K('ArrowUp','ArrowDown')*(easy?.65:.55),dt*5);
+  ks.y=toward(ks.y,K('KeyD','KeyA')*(easy?.75:.5),dt*6); const g=K('KeyW','KeyS'); ks.g=toward(ks.g,g,dt*(g?3.2:5));
+  const dz=v=>Math.abs(v)<.06?0:Math.sign(v)*(Math.abs(v)-.06)/.94, P=on?p:{roll:0,pitch:0,yaw:0,gas:0};
   st.roll=clamp((easy?dz(ms.x):0)+ks.r+P.roll,-1,1); st.pitch=clamp((easy?dz(ms.y):0)+ks.p+P.pitch,-1,1); st.yaw=clamp(ks.y+P.yaw,-1,1);
-  if(!easy&&S.gas==='real'){ if(padUsed&&p) realGas=(p.gas+1)/2; else realGas=clamp(realGas+g*dt*.9,0,1); st.gas=realGas*2-1; }
+  if(rcNow==='radio'){ if(easy) st.gas=clamp(ks.g+dz(padGas(p,0)),-1,1); else { st.gas=padGas(p,realGas*2-1); realGas=(st.gas+1)/2; } }
+  else if(!easy&&S.gas==='real'){ realGas=on?(P.gas+1)/2:clamp(realGas+g*dt*.9,0,1); st.gas=realGas*2-1; }
   else st.gas=clamp(ks.g+P.gas,-1,1);
+  gasHint(rcNow==='radio'&&p);
 }
+
+// меню: подключение, настройка по шагам, тумблеры
+const RCW=[['gas','Стик газа до упора ВВЕРХ','Обычно это левый стик.'],['yaw','Поворот носа: стик до упора ВПРАВО','Обычно это тоже левый стик.'],['pitch','Полёт вперёд: стик до упора ВВЕРХ, от себя','Обычно это правый стик.'],['roll','Крен: стик до упора ВПРАВО','Обычно это тоже правый стик.']];
+const rcg=$('rcpic').getContext('2d');
+$('rcswitches').innerHTML=SW.map(([k,n])=>`<div class="swr"><span>${n}</span><b id="sw-${k}"></b><button data-k="${k}">Назначить</button></div>`).join('');
+$('rcswitches').addEventListener('click',e=>{ const k=e.target.dataset.k, p=findPad(); if(!k||!p) return; if(learn?.k===k){ learn=null; return; }
+  if(S.pad.sw?.[k]){ delete S.pad.sw[k]; save(); return; } learn={k,a:[...p.axes],b:p.buttons.map(q=>q.pressed)}; });
+$('rcgo').addEventListener('click',()=>{ const p=findPad(); if(p){ learn=null; wiz={step:0,id:p.id}; } });
+$('rcno').addEventListener('click',()=>{ wiz=null; });
+$('rcnext').addEventListener('click',()=>{ const p=findPad(); if(!p||!wiz) return; if(wiz.step===0) Object.assign(wiz,{step:1,c:[...p.axes],lo:[...p.axes],hi:[...p.axes]}); else if(wiz.step===1) Object.assign(wiz,{step:2,map:{},hold:0,wait:6}); });
+$('rcon').addEventListener('change',()=>{ if(S.pad){ S.pad.on=$('rcon').checked; save(); } });
+addEventListener('gamepadconnected',()=>{ if(!running&&!$('menu').hidden){ const p=findPad(); if(p&&isRadio(p)&&!padSet(p)) $('rc').open=true; } });
+function rcDraw(p){ rcg.clearRect(0,0,460,208); [[4,p.yaw,p.gas],[256,p.roll,p.pitch]].forEach(([x,a,b])=>{ rcg.fillStyle='#10243c'; rcg.fillRect(x,4,200,200); rcg.strokeStyle='#ffffff55'; rcg.lineWidth=2; rcg.beginPath(); rcg.moveTo(x+100,4); rcg.lineTo(x+100,204); rcg.moveTo(x,104); rcg.lineTo(x+200,104); rcg.stroke();
+    rcg.fillStyle='#ffd23f'; rcg.beginPath(); rcg.arc(x+100+a*86,104-b*86,13,0,7); rcg.fill(); }); }
+function rcMenu(){
+  if(running){ if(play==='inf') gasHint(null); return; }
+  const p=findPad(), put=(id,t)=>{ if($(id).textContent!==t) $(id).textContent=t; }, set=p&&padSet(p);
+  if(!p||wiz&&wiz.id!==p.id) wiz=null; if(!p) learn=null;
+  $('rchelp').hidden=!!p; $('rcblock').hidden=!padBlocked; $('rcbody').hidden=!p; if(!p){ put('rcstate',padBlocked?'':'Пульт не найден.'); return; }
+  const name=p.id.replace(/\s*\((STANDARD GAMEPAD )?Vendor.*$/i,'').slice(0,40)||'пульт';
+  put('rcstate',`Подключён: ${name}. ${set?'Настроен.':isRadio(p)?'Осталось настроить, это минута.':'Геймпад уже работает, но стики можно назначить заново.'}`);
+  rcDraw(readPad()); $('rcwiz').hidden=!wiz; $('rcgo').hidden=!!wiz; put('rcgo',set?'Настроить заново':'Настроить'); $('rcgo').className=set?'':'main'; $('rcsw').hidden=!set||!!wiz; $('rconl').hidden=!set||!isRadio(p); $('rcon').checked=S.pad?.on!==false;
+  if(wiz){ $('rcnext').hidden=wiz.step>1;
+    if(wiz.step===0){ put('rcstep','1 из 6. Поставь оба стика в середину'); put('rcnote','Стик газа сам не возвращается, поставь его на середину рукой.'); put('rcnext','Стоят ровно'); $('rcnext').disabled=false; }
+    else if(wiz.step===1){ p.axes.forEach((v,i)=>{ wiz.lo[i]=Math.min(wiz.lo[i],v); wiz.hi[i]=Math.max(wiz.hi[i],v); }); const n=wiz.lo.filter((v,i)=>wiz.hi[i]-wiz.c[i]>.4&&wiz.c[i]-v>.4).length;
+      put('rcstep','2 из 6. Проведи каждым стиком по кругу до самых краёв'); put('rcnote',n<4?`Вижу полный ход у ${n} осей из 4.`:'Все четыре оси видны.'); put('rcnext','Готово'); $('rcnext').disabled=n<4; }
+    else { const k=wiz.step-2, [key,t,h]=RCW[k], used=Object.values(wiz.map).map(q=>q.i); put('rcstep',`${wiz.step+1} из 6. ${t}`); put('rcnote',h+' Задержи на секунду.');
+      if(wiz.wait>0) wiz.wait--; else { let b=-1,bv=.75; p.axes.forEach((v,i)=>{ if(used.includes(i)||wiz.hi[i]-wiz.lo[i]<.8) return; const d=Math.abs(v>wiz.c[i]?(v-wiz.c[i])/(wiz.hi[i]-wiz.c[i]||1):(wiz.c[i]-v)/(wiz.c[i]-wiz.lo[i]||1)); if(d>bv){ b=i; bv=d; } });
+        if(b<0||b!==wiz.b){ wiz.b=b; wiz.hold=0; }
+        else if(++wiz.hold>=5){ wiz.map[key]={i:b,s:p.axes[b]>wiz.c[b]?1:-1,lo:wiz.lo[b],c:wiz.c[b],hi:wiz.hi[b]}; wiz.step++; wiz.wait=8; wiz.b=-1; wiz.hold=0;
+          if(wiz.step===6){ S.pad={id:p.id,map:wiz.map,sw:S.pad?.id===p.id&&S.pad.sw||{},on:true}; save(); wiz=null; } } } } }
+  if(learn){ const used=RC.map(k=>S.pad.map[k].i); let q=null; p.buttons.forEach((b,i)=>{ if(b.pressed!==learn.b[i]) q={b:i,on:b.pressed}; }); p.axes.forEach((v,i)=>{ if(!q&&!used.includes(i)&&Math.abs(v-learn.a[i])>.6) q={a:i,s:v>learn.a[i]?1:-1}; });
+    if(q){ if(q.a!==undefined&&!learn.t){ learn.t=4; } else if(!learn.t||--learn.t===0){ S.pad.sw={...S.pad.sw,[learn.k]:q}; save(); delete swWas[learn.k]; learn=null; } } }
+  if(set) for(const [k] of SW){ const q=S.pad.sw?.[k], b=$('rcswitches').querySelector(`[data-k=${k}]`); put('sw-'+k,learn?.k===k?'щёлкни тумблером':q?`${q.b!==undefined?'канал '+(q.b+9):'канал '+(q.a+1)}${swPos({raw:p.axes,btn:p.buttons},q)===2?', включён':''}`:'нет'); const t=learn?.k===k?'Отмена':q?'Убрать':'Назначить'; if(b.textContent!==t) b.textContent=t; }
+}
+setInterval(rcMenu,80);
+
 function mouseRate(dt){ // мышь в акро: сколько повёл, на столько и повернётся
   if(mode==='easy'){ st.mRoll=st.mPitch=0; return; }
   const m=drone.c.maxRate*RAD; st.mRoll=clamp(acc.r*14,-m,m); st.mPitch=clamp(acc.p*14,-m,m); acc.r-=st.mRoll*dt; acc.p-=st.mPitch*dt;
 }
-function respawn(){ drone.reset(); for(const b of bombs) scene.remove(b.mesh); bombs.length=0; ms.x=ms.y=acc.r=acc.p=0; realGas=0; deadT=0; flyT=0; trainPlace(); }
-function setMode(m){ mode=m; ms.x=ms.y=acc.r=acc.p=0; drone.vyInt=0; realGas=(drone.c.m*G/drone.c.T)**(1/drone.c.gx); tipI=0; tipT=0; }
+function respawn(){ regrab(); drone.reset(); for(const b of bombs) scene.remove(b.mesh); bombs.length=0; ms.x=ms.y=acc.r=acc.p=0; realGas=0; deadT=0; flyT=0; trainPlace(); }
+function setMode(m){ regrab(); mode=m; ms.x=ms.y=acc.r=acc.p=0; drone.vyInt=0; realGas=(drone.c.m*G/drone.c.T)**(1/drone.c.gx); tipI=0; tipT=0; }
 function go(){ audio(); running=true; $('menu').hidden=true; $('osd').hidden=false; $('resume').hidden=false; document.activeElement?.blur(); lock(); }
 function start(m){ endTrain(); setLens(0); if(play!=='free'){ endBattle(); play='free'; drone.setCraft(S.craft); respawn(); buildModel(); } setMode(m); if(drone.crashed||drone.touch) respawn(); hudMode(); go(); }
 function pause(){ running=false; for(const k in keys)keys[k]=0; $('menu').hidden=false; $('osd').hidden=true; firing=zoomOn=false; $('ttl').textContent='Пауза'; $('lead').textContent=NET.on?'Бой продолжается без тебя!':'Продолжай или начни заново.'; if(NET.on) drawLobby(); if(document.pointerLockElement) document.exitPointerLock(); }
@@ -1348,7 +1427,7 @@ function handle(e){ // события боя: звук, вспышки, надп
   if(e.t==='down') say(inf?(e.by<0?'Дрон упал сам':(e.by===me?'Ты сбил дрон':who(e.by)+' сбил дрон')):(e.by<0?'Дрон упал':'Сбит: '+who(e.by).toLowerCase()));
   if(e.t==='ouch'&&inf&&e.i===me) hurtA=Math.min(1,.3+e.dmg/60);
   if(e.t==='dead'){ const o=men[e.i]; o.dead={v:e.v,w:[Math.random()*12-6,Math.random()*8-4,Math.random()*12-6]}; if(inf&&e.i===me){ say('Тебя убили'); diedT=1.6; } else say((inf?'Погиб: ':'Минус боец: ')+who(e.i).toLowerCase()); }
-  if(e.t==='spawn'){ buildModel(); ms.x=ms.y=acc.r=acc.p=0; realGas=drone.mh**(2/drone.c.gx); if(!inf) say('Дрон: '+NAMES[e.type]+(e.type==='bomber'?'. X: камера вниз, F: сброс':'')); }
+  if(e.t==='spawn'){ buildModel(); regrab(); ms.x=ms.y=acc.r=acc.p=0; realGas=drone.mh**(2/drone.c.gx); if(!inf) say('Дрон: '+NAMES[e.type]+(e.type==='bomber'?'. X: камера вниз, F: сброс':'')); }
   if(e.t==='btr') say(inf?'БТР подбит! Все из машины!':'БТР подбит. Не дай пехоте вывезти раненого');
   if(e.t==='downed'){ if(own){ hurtA=1; zoomOn=firing=false; } say(own?'Тебя ранило. Зови своих!':(inf?'Ранен: ':'Ранил: ')+who(e.i).toLowerCase()); }
   if(e.t==='raised') say(own?'Тебя подняли!':'Снова в строю: '+who(e.i).toLowerCase());
@@ -1367,7 +1446,7 @@ function battleTick(dt){
     if(f||r||keys.KeyC||B.sol[me]?.hp<=0) bipod=null;
     if(bipod!==null) [look.y,look.p]=restAim(WEAPONS[me],bipod,look.y,look.p);
     I.inf[me]={mx:-sy*f+cy*r,mz:-cy*f-sy*r,yaw:look.y,pitch:look.p,crouch:!!keys.KeyC,sprint:!!(keys.ShiftLeft||keys.ShiftRight)&&!zoomOn,fire:firing,reload:!!keys.KeyR,use:!!keys.KeyE,bipod}; }
-  else { input(dt); if(mode==='easy') acc.r=acc.p=0; I.drone={st:{...st,mRoll:0,mPitch:0},mode,gasMode:S.gas,mr:acc.r,mp:acc.p,trigger:trig,next:nextT}; }
+  else { input(dt); if(mode==='easy') acc.r=acc.p=0; I.drone={st:{...st,mRoll:0,mPitch:0},mode,gasMode:gasMode(),mr:acc.r,mp:acc.p,trigger:trig,next:nextT}; }
   for(let l=dt;l>1e-6;){ const h=Math.min(l,1/60); l-=h; if(play==='drone'){ I.drone.mr=acc.r; I.drone.mp=acc.p; I.drone.st={...st}; } if(NET.host) gather(I); B.step(h,I); if(play==='drone'&&B.rest){ acc.r=B.rest[0]; acc.p=B.rest[1]; } if(I.drone) I.drone.trigger=false; const ev=B.events.splice(0); if(NET.host) broadcast(ev); for(const e of ev) handle(e); }
   if(guest) tellHost(I);
   trig=false; flyT+=dt; weapons(dt);
@@ -1532,7 +1611,7 @@ function tick(dt){
     input(dt); left+=dt;
     const wv=+S.wind; drone.wind[0]=wv*.8; drone.wind[2]=wv*.4;
     const env={boxes,wind:wv};
-    const from=[...drone.p]; while(left>=DT){ left-=DT; mouseRate(DT); const [T,sp]=pilot(drone,DT,mode,S.gas,st); drone.step(DT,T,sp,env); }
+    const from=[...drone.p]; while(left>=DT){ left-=DT; mouseRate(DT); const [T,sp]=pilot(drone,DT,mode,gasMode(),st); drone.step(DT,T,sp,env); }
     if(!drone.touch) flyT+=dt;
     if(TR) train(dt,from); if(!running) return;
     if(drone.crashed&&(deadT+=dt)>1.7){ trainFall(); respawn(); }
