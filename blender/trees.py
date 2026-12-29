@@ -11,7 +11,7 @@ def nrm(v): return v/max(1e-9,np.linalg.norm(v))
 MATS={n:bpy.data.materials.new(n) for n in('leaf','pine','bark','birch')}
 def mesh(name,P,N,U,C,F,mat):
     me=bpy.data.meshes.new(name); P=np.array(P); N=np.array(N); w=lambda a:np.stack([a[:,0],-a[:,2],a[:,1]],1); me.from_pydata(w(P).tolist(),[],F); me.materials.append(MATS[mat]); idx=np.array([l.vertex_index for l in me.loops])
-    uv=me.uv_layers.new(name='UVMap'); uv.data.foreach_set('uv',np.array(U,'f4')[idx].ravel()); c=me.color_attributes.new('Col','FLOAT_COLOR','POINT'); c.data.foreach_set('color',np.concatenate([np.repeat(np.array(C,'f4')[:,None],3,1),np.ones((len(C),1),'f4')],1).ravel())
+    uv=me.uv_layers.new(name='UVMap'); uv.data.foreach_set('uv',np.array(U,'f4')[idx].ravel()); c=me.color_attributes.new('Col','FLOAT_COLOR','POINT'); C=np.array(C,'f4'); C=np.repeat(C[:,None],3,1) if C.ndim==1 else C; c.data.foreach_set('color',np.concatenate([C,np.ones((len(C),1),'f4')],1).ravel())
     me.shade_smooth(); me.normals_split_custom_set_from_vertices(w(N/np.linalg.norm(N,axis=1,keepdims=True)).tolist()); o=bpy.data.objects.new(name,me); bpy.context.scene.collection.objects.link(o); return len(F)
 # ---------- листва: пучки веток (кочки) заполняют форму, на поверхности каждой карточки с листьями ----------
 def leaves(name,blobs,n,size,cell,seed,droop=0,W=None,clip=None,mat='leaf',H=None):
@@ -69,7 +69,66 @@ for i in range(4): c=(0,2,1,3)[i]; tri+=2*leaves(f'bush{i}',fill((1.9,1.1,1.9),3
 # дальние деревья: одно целое, высота 1 от земли до верха
 for i,(w,sh,c,m) in enumerate(((.42,dome,1,'leaf'),(.30,egg,2,'leaf'),(.17,col,2,'leaf'),(.36,dome,0,'leaf'))):
     B=[((0,.42,0),(w*.75,.22,w*.75))]+[((math.cos(a)*w*.55,.40+.1*math.sin(a*3),math.sin(a)*w*.55),(w*.5,.17,w*.5)) for a in(0,1.3,2.5,3.8,5.1)]+crest(.55,.40,w*.85,sh,900+i,3); tri+=2*leaves(f'far{i}',B,46,.26,c,900+i)
-bpy.ops.object.select_all(action='SELECT'); f=HERE+'/../assets/trees.glb'; bpy.ops.export_scene.gltf(filepath=f,export_format='GLB',export_animations=False,export_materials='PLACEHOLDER',export_vertex_color='ACTIVE',export_all_vertex_colors=True,export_normals=True); print('треугольников',tri,os.path.getsize(f)//1024,'КБ')
+# ---------- посечённые деревья: без листвы, со сломанными ветками и стволами ----------
+# Высота 1 = коробка ствола в правилах (K метров). Цвет вершины: кора 0,27, свежий излом до 1; материал в игре в 3,3 раза ярче. Обгоревшее темнит игра.
+tri_=[]; FRESH=(1.0,.80,.52)
+class Dead:
+    def __init__(s,seed,K): s.R=np.random.default_rng(seed); s.K=K; s.P,s.N,s.U,s.C,s.F=[],[],[],[],[]
+    def u(s,a=0,b=1): return a+(b-a)*s.R.random()
+    def tube(s,pts,rad,n,rough=0,col=None):
+        b=len(s.P); L=0; pts=[np.array(p,float) for p in pts]; x0=None
+        for i,p in enumerate(pts):
+            f=nrm(pts[min(i+1,len(pts)-1)]-pts[max(0,i-1)]); x=np.cross([0,0,1.] if x0 is None else np.cross(x0,f),f) if x0 is None and abs(f[2])<.9 else (np.cross([1.,0,0],f) if x0 is None else x0-f*np.dot(x0,f)); x=nrm(x); x0=x; z=np.cross(f,x)
+            if i: L+=np.linalg.norm(p-pts[i-1])
+            for j in range(n+1): a=j/n*2*math.pi; nx=x*math.cos(a)-z*math.sin(a); r=rad[i]*(1+(rough*(math.sin(a*2+i*1.9)+.6*math.sin(a*3-i*1.3)+(1.6*abs(math.sin(a*2.5+i)) if i==0 else 0)) if rough else 0)); s.P.append(p+nx*r); s.N.append(nx); s.U.append((j/n*max(1,round(rad[0]*9)),L*.62)); s.C.append(col or (.27,.265,.26))
+        for i in range(len(pts)-1):
+            for j in range(n): a=b+i*(n+1)+j; s.F.append((a,a+1,a+n+2,a+n+1))
+        return pts
+    def splinter(s,p,d,r,h,n=9):                            # щепки на изломе: острые клинья по кругу, внутри светлая древесина
+        d=nrm(np.array(d,float)); x=nrm(np.cross(d,[0.3,.1,1.])); z=np.cross(d,x)
+        for i in range(n):
+            a=i/n*6.283+s.u(-.2,.2); w=6.283/n*.75; c=lambda q,k:p+(x*math.cos(q)+z*math.sin(q))*r*k; l=h*s.u(.25,1)*(1.35 if i%4==0 else .8); tip=p+(x*math.cos(a)+z*math.sin(a))*r*s.u(.55,1.05)+d*l
+            for A,B,T,k in((c(a-w,1.0),c(a+w,1.0),tip,(.34,.31,.28)),(c(a+w,.55),c(a-w,.55),tip,FRESH),(c(a+w,1),c(a+w,.55),tip,FRESH),(c(a-w,.55),c(a-w,1),tip,FRESH)):
+                v=len(s.P); nn=nrm(np.cross(B-A,T-A)); s.P+=[A-d*.05,B-d*.05,T]; s.N+=[nn]*3; s.U+=[(.1,0),(.3,0),(.2,.5)]; s.C+=[k]*3; s.F.append((v,v+1,v+2))
+        v=len(s.P); s.P.append(p+d*h*.12); s.N.append(d); s.U.append((.2,.2)); s.C.append(FRESH)
+        for i in range(n): q=i/n*6.283; s.P.append(p+(x*math.cos(q)+z*math.sin(q))*r*.98); s.N.append(d); s.U.append((.2+.1*math.cos(q),.2+.1*math.sin(q))); s.C.append(FRESH)
+        for i in range(n): s.F.append((v,v+1+i,v+1+(i+1)%n))
+    def grow(s,p,d,l,r,dep,brk=.3,up=.25,flat=None):         # ветка: ведёт в сторону d, на ней растут следующие; часть обломана
+        n=(5,3,2,2)[dep]; m=(6,4,3,3)[dep]; d=nrm(np.array(d,float)); q=np.array(p,float); pts=[q.copy()]; cutt=s.u()<brk and dep<3; L=l*(s.u(.25,.6) if cutt else 1); dirs=[]
+        for i in range(n): d=nrm(d+np.array([s.u(-1,1),s.u(-.7,1)+up,s.u(-1,1)])*(.20+.10*dep)); q=q+d*L/n; q=q if flat is None else np.array([q[0],max(.03,min(flat,q[1])),q[2]]); pts.append(q.copy()); dirs.append(d)
+        end=r*(.62 if cutt else .16); rad=[r+(end-r)*(i/n)**.8 for i in range(n+1)]; s.tube(pts,rad,m)
+        if cutt: s.splinter(pts[-1],dirs[-1],end,r*3.2,4)
+        if dep<3:
+            k=[5,4,2][dep]
+            for i in range(k):
+                t=.28+.70*(i+s.u())/k
+                if cutt and t>.9: continue
+                j=min(n-1,int(t*n)); b=pts[j]+(pts[j+1]-pts[j])*(t*n-j); a=nrm(np.cross(dirs[j],[s.u(-1,1),s.u(-1,1),s.u(-1,1)])); e=nrm(dirs[j]*.8+a*s.u(.6,1.1)+np.array([0,.18,0])); s.grow(b,e,l*(1-.55*t)*s.u(.42,.66),max(.006,rad[j]*.55),dep+1,brk*.6,up,flat)
+    def done(s,name,mat='bark'):
+        P=np.array(s.P)/np.array([1,s.K,1]); N=np.array(s.N)*np.array([1,1,1]); tri_.append(len(s.F)*2); print(name,len(s.F)*2); return mesh(name,P,N,s.U,s.C,s.F,mat)
+def bare(name,seed,K,H,nb,lean,reach,rise,brk,first=.30,mat='bark',top=True,r0=.205):
+    t=Dead(seed,K); m=9; w=np.cumsum((t.R.random((m+1,2))-.5)*lean,0); w-=w[0]; Y=[-.25]+[H*(i/m)**1.05 for i in range(1,m+1)]; T=[np.array([w[i][0]*min(1,max(0,Y[i])),Y[i],w[i][1]*min(1,max(0,Y[i]))]) for i in range(m+1)]; T.insert(1,np.array([0,.25,0])); rd=[r0*1.35,r0]+[r0*(.86-(.70 if top else .34)*(i/m)) for i in range(1,m+1)]; t.tube(T,rd,10,.05)
+    if not top: t.splinter(T[-1],T[-1]-T[-2],rd[-1],.75,10)
+    for k in range(nb):
+        u=(k+.5*t.u())/nb; y=H*(first+(.97-first)*u); i=next((q for q,p in enumerate(T) if p[1]>y),len(T)-1); a_,b_=T[i-1],T[i]; o=a_+(b_-a_)*(y-a_[1])/(b_[1]-a_[1]); a=k*2.4+t.u(); t.grow(o,(math.cos(a),rise*t.u(.7,1.4),math.sin(a)),reach*(1-.62*u)*t.u(.7,1.2),max(.02,rd[i]*.42),1,brk,.12)
+    return t
+bare('bare0',811,5.5,8.6,13,.30,3.1,.75,.35).done('bare0_wood'); bare('bare1',822,5.5,7.2,11,.42,3.4,.45,.55,.34).done('bare1_wood'); bare('bare2',833,5.5,10.2,15,.18,2.3,1.1,.30,.28).done('bare2_wood'); bare('bare3',844,5.5,6.4,6,.26,2.4,.6,.85,.40,top=False).done('bare3_wood') # как голая палка: сучья отбиты
+for i in range(2):                                          # тонкая голая палка с парой прутьев
+    t=Dead(850+i,3.8); q=np.array([0,-.2,0.]); T=[q.copy()]
+    for k in range(6): q=q+np.array([t.u(-.10,.10),.75,t.u(-.10,.10)]); T.append(q.copy())
+    t.tube(T,[.055,.048,.042,.035,.027,.018,.006],5)
+    for k in range(5+2*i): f=1.5+k*.62; o=T[min(5,int(f))]; a=k*2.4+i; t.grow(o,(math.cos(a),.9,math.sin(a)),.9-.08*k,.014,2,.3,.15)
+    t.done(f'pole{i}_wood')
+for i,(H,nb,hang) in enumerate(((2.75,2,0),(2.65,1,1),(2.7,3,0))):    # ствол перебит на высоте груди или выше, у второго верхушка повисла
+    t=bare('b',861+i*9,2.8,H,nb,.18,1.3,.4,.8,.55,top=False,r0=.23)
+    if hang:
+        p=np.array(t.P[10*11+0]); p=np.array([0.05,2.62,0]); e=np.array([4.6,.10,.5]); Q=[p,p+[.5,.10,.05],p*.45+e*.55+[0,.12,0],e]; t.tube(Q,[.15,.145,.10,.05],8,.04); t.splinter(p,(-1,.25,0),.15,.5,7)
+        for k in range(9): f=.30+.68*k/9; o=Q[1]+(e-Q[1])*f; a=k*2.4; t.grow(o,(.9,.5+.4*math.sin(a),1.1*math.cos(a)),1.9*(1-.4*f),.045,1,.3,.05,2.6)
+    t.done(f'broken{i}_wood')
+for i in range(2): t=Dead(890+i,.7); t.tube([(0,-.2,0),(0,.08,0),(.02,.35,.01),(.03,.56,.02)],[.34,.27,.22,.21],11,.07); t.splinter(np.array([.03,.56,.02]),(.1,1,0),.21,.42-.12*i,11); t.done(f'stump{i}_wood')
+for i in range(3):                                          # сбитые ветки на земле, метры
+    t=Dead(910+i,1.0); t.grow((-1.4,.10,0),(1,.02,.1),(3.2,2.4,3.8)[i],(.05,.035,.075)[i],0,.12,-.05,(.55,.35,.95)[i]); t.done(f'fallen{i}')
+bpy.ops.object.select_all(action='SELECT'); f=HERE+'/../assets/trees.glb'; bpy.ops.export_scene.gltf(filepath=f,export_format='GLB',export_animations=False,export_materials='PLACEHOLDER',export_vertex_color='ACTIVE',export_all_vertex_colors=True,export_normals=True); print('треугольников',tri+sum(tri_),os.path.getsize(f)//1024,'КБ')
 # ---------- веточка сосны: рисуем иглы ----------
 K=2; S=1024; R=np.random.default_rng(5); A=np.zeros((S*K,S*K,4),'u1'); im=Image.fromarray(A); d=ImageDraw.Draw(im); g=[]
 def twig(p,ang,l,w,dep):

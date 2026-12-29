@@ -175,6 +175,7 @@ h2{font:400 20px/1.2 "Dela Gothic One",sans-serif;margin:18px 0 0}
     <label>Мышь от себя — нос вверх<input id="s-inv" type="checkbox"></label>
     <label>Тепловизор: тёплое<select id="s-pal"><option value="white">белым</option><option value="black">чёрным</option></select></label>
     <label>Метка, куда упадёт граната<input id="s-aim" type="checkbox"></label>
+    <label>За пехоту: стрелка, откуда летит дрон<input id="s-arrow" type="checkbox"></label>
     <label>Подсказки в полёте<input id="s-tips" type="checkbox"></label>
     <label>Громкость голоса<input id="s-voice" type="range" min="0" max="2" step="0.1"></label>
     <label>Громкость<input id="s-vol" type="range" min="0" max="1" step="0.05"></label>
@@ -413,39 +414,79 @@ function pilot(d, dt, mode, gasMode, st) {
 // ===== МИССИЯ «ЭВАКУАЦИЯ». Карта и правила. Как и бой, не знает ни про экран, ни про клавиатуру =====
 // Пехота едет в БМП, её подбивают посреди поля. Добежать до посадки, дойти по ней до раненого, вызвать машину, дождаться и уехать.
 // --- числа для баланса: секунды и метры ---
-const MS = {ride:26, speed:9, roll:2.1, air:.95, lie:.8, safe:8.5, bleed:45, revive:4, call:5, wait:170, carry:2.6, crawl:.6, time:616, respawn:2, from:100, leave:30, stall:10, regen:3, regenTo:50, lineZ:-201};
+const MS = {ride:26, speed:9, roll:2.1, air:.95, lie:.8, safe:8.5, bleed:45, revive:4, call:5, wait:180, carry:2.6, crawl:.6, time:616, respawn:2, from:80, leave:30, stall:10, regen:3, regenTo:50, lineZ:-201};
 // --- карта: дорога вдоль x при z=0, посадка вдоль x при z=-201, машина приезжает по просёлку x=410 ---
 const smooth=(a,b,x)=>{ const t=Math.min(1,Math.max(0,(x-a)/(b-a))); return t*t*(3-2*t); };
+// просёлок: вдоль посадки, на востоке через прогалину уходит в поля. s: метры пути, 0 там, где буханка ждёт, минус это ещё не доехала
+const LANE=(()=>{ const x0=404, z=MS.lineZ+17, xs=434, r1=20, zn=-240, r2=60, a2=.87, L1=xs-x0, L2=r1*Math.PI/2, L3=z-r1-zn, L4=r2*a2;
+  const at=s=>{ if (s>=-L1) return [x0-s,z,-1,0]; let d=-s-L1; if (d<L2) { const a=d/r1; return [xs+r1*Math.sin(a),z-r1+r1*Math.cos(a),-Math.cos(a),Math.sin(a)]; }
+    d-=L2; if (d<L3) return [xs+r1,z-r1-d,0,1]; d-=L3; const a=Math.min(d,L4)/r2, c=Math.cos(a), n=Math.sin(a), x=xs+r1+r2-r2*c, y=zn-r2*n, k=Math.max(0,d-L4); return [x+n*k,y-c*k,-n,c]; }; // x, z, куда едет
+  // расстояние от точки до середины колеи
+  const off=(x,y)=>{ if (y<-420||x<-260||x>620||y>z+9) return 99; if (x<=xs) return Math.abs(y-z); if (y>z-r1) return Math.abs(Math.hypot(x-xs,y-z+r1)-r1); if (y>zn) return Math.abs(x-xs-r1); const a=Math.atan2(zn-y,xs+r1+r2-x); if (a<a2&&a>=0) return Math.abs(Math.hypot(x-xs-r1-r2,y-zn)-r2); const e=at(-L1-L2-L3-L4); return Math.abs((x-e[0])*e[3]-(y-e[1])*e[2]); };
+  // сколько метров осталось за t секунд до прибытия: по полю 10 м/с, перед поворотом тише, у места тормозит
+  const left=t=>t<=0?0:t<3?5.5/6*t*t:t<14?8.25+5.5*(t-3):t<18?68.75+5.5*(t-14)+4.5/8*(t-14)**2:99.75+10*(t-18);
+  const speed=t=>t<=0?0:t<3?5.5/3*t:t<14?5.5:t<18?5.5+4.5/4*(t-14):10;
+  return {at,off,left,speed,z,x0,xs,east:xs+r1}; })();
+const vanAt=(s,o)=>{ const p=LANE.at(s); return o?[p[0]+o[0]*p[3]+o[1]*p[2],p[1]-o[0]*p[2]+o[1]*p[3]]:p; }; // o: вбок и вперёд от середины машины
 // рельеф: высота земли в точке. Поле поднимается к посадке метров на пять, на нём пологие волны и бугры, вокруг холмы и балки
-const LAND=(()=>{ const S=Math.sin, Z=MS.lineZ, pads=[];
+const LAND=(()=>{ const S=Math.sin, Z=MS.lineZ, pads=[], cells=new Map(), put=(o,x0,z0,x1,z1)=>{ for (let x=Math.floor(x0)>>3;x<=Math.floor(x1)>>3;x++) for (let z=Math.floor(z0)>>3;z<=Math.floor(z1)>>3;z++) { const k=x*4096+z; cells.has(k)?cells.get(k).push(o):cells.set(k,[o]); } };
+  // воронки-вмятины и брустверы: земля, выброшенная из окопа, лежит валиком вдоль края
+  const works=(x,z)=>{ const L=cells.get((Math.floor(x)>>3)*4096+(Math.floor(z)>>3)); if (!L) return 0; let y=0, d=9; for (const q of L) { if (q.r) { const l=Math.hypot(x-q.x,z-q.z)/q.r; if (l<1.7) y+=l<1?-q.d*(1-l*l)+q.d*.22*l*l:q.d*.22*(1-smooth(1,1.7,l)); } else d=Math.min(d,Math.hypot(Math.max(q[0]-x,0,x-q[2]),Math.max(q[1]-z,0,z-q[3]))); }
+    return y+(d<2.3&&d>0?.36*smooth(0,.6,d)*(1-smooth(.9,2.3,d)):0); };
   const big=(x,z)=>{ const dx=Math.max(-130-x,0,x-470), dz=Math.max(-300-z,0,z-70), d=Math.hypot(dx,dz), far=smooth(0,420,d);
     let h=5.5*smooth(10,-215,z)+1.5*S(x*.011+.6)+.75*S(x*.052+z*.021)*S(z*.047-x*.013+1)+.38*S(x*.11-z*.06)*S(z*.13+.5);
     if (d>0) h+=far*(13*S(x*.0061+1.1)*Math.cos(z*.0053-.4)+8*S(x*.0113-z*.0087)+4*S(z*.019+x*.004))+9*smooth(150,900,d)-7*smooth(25,190,d)*(1-smooth(190,430,d))*(.6+.4*S(x*.013+z*.009));
     return h; };
   const h=(x,z)=>{ const a=Math.abs(z), r=smooth(4.8,13,a); let y=r<1?big(x,0):0; if (r>0) y=y*(1-r)+big(x,z)*r;
-    if (r>0&&x>-250&&x<590&&z>-420&&z<190) { const e=smooth(-250,-150,x)*(1-smooth(490,590,x))*smooth(-420,-320,z)*(1-smooth(90,190,z)), t=.55+.45*S(x*.047+1.3)*S(z*.061+.4), v=1-.6*(1-smooth(1.5,4,Math.abs(x-410)));
-      y+=r*e*v*t*(.33*S(x*.67+1.3*S(z*.31))*S(z*.59+1.1*S(x*.27))+.13*S(x*1.33+z*.52)*S(z*1.29-x*.41)); }
+    if (r>0&&x>-250&&x<590&&z>-420&&z<190) { const e=smooth(-250,-150,x)*(1-smooth(490,590,x))*smooth(-420,-320,z)*(1-smooth(90,190,z)), t=.55+.45*S(x*.047+1.3)*S(z*.061+.4), l=LANE.off(x,z), v=1-.72*(1-smooth(1.7,3.6,l));
+      y+=r*e*v*t*(.33*S(x*.67+1.3*S(z*.31))*S(z*.59+1.1*S(x*.27))+.13*S(x*1.33+z*.52)*S(z*1.29-x*.41));
+      const w=Math.abs(z-Z), u=(1-smooth(441,449,x))*e; y+=u*(.48*(1-smooth(9.5,12.2,w))-.34*Math.exp(-(((w-13)/.9)**2))); // посадка стоит на невысоком валу, по краям канавы
+      if (l<2.2&&x<LANE.xs) y+=e*(.03*(1-smooth(.2,.6,l))-.10*Math.exp(-(((l-.81)/.20)**2))); }                    // колеи просёлка
     for (const p of pads) { const l=Math.hypot(x-p[0],z-p[1]); if (l<p[2]+4) y+=(p[3]-y)*(1-smooth(p[2],p[2]+4,l)); }
-    return y; };
-  return {h, pad:(x,z,r)=>pads.push([x,z,r,big(x,z)]), n:(x,z)=>{ const e=.25, a=(h(x-e,z)-h(x+e,z))/(2*e), b=(h(x,z-e)-h(x,z+e))/(2*e), l=Math.hypot(a,1,b); return [a/l,1/l,b/l]; }}; })();
+    return y+works(x,z); };
+  return {h, pad:(x,z,r,u=0)=>pads.push([x,z,r,big(x,z)+u]), dent:(x,z,r,d)=>put({x,z,r,d},x-r*1.7,z-r*1.7,x+r*1.7,z+r*1.7), berm:q=>put(q,q[0]-2.3,q[1]-2.3,q[2]+2.3,q[3]+2.3), n:(x,z)=>{ const e=.25, a=(h(x-e,z)-h(x+e,z))/(2*e), b=(h(x,z-e)-h(x,z+e))/(2*e), l=Math.hypot(a,1,b); return [a/l,1/l,b/l]; }}; })();
 const MISSION = (()=>{
   let s=20261; const R=()=>(s=(s*16807)%2147483647)/2147483647, boxes=[], Z=MS.lineZ;
   const add=(x,z,w,h,l,col,y=0,leaf=false)=>{ const b={min:[x-w/2,y,z-l/2],max:[x+w/2,y+h,z+l/2],col}; if (leaf) b.leaf=true; boxes.push(b); return b; };
-  const huts=[40,150,265,380], evac=[410,Z], roofs=[]; for (const x of huts) LAND.pad(x,Z,4.2); const wounded=[380,LAND.h(380,Z),Z];
+  const huts=[40,150,265,380], evac=[LANE.x0,LANE.z], roofs=[]; for (const x of huts) LAND.pad(x,Z,4.2,.45);
   // воронки и окопчики [x0,z0,x1,z1]: сначала поле, потом посадка
   const rects=[]; const pit=(x,z,a,b)=>{ rects.push([x-a,z-b/2,x+a,z+b/2],[x-a/2,z-b,x+a/2,z+b]); };
   for (const [x,z] of [[8,-24],[-16,-42],[22,-58],[-4,-78],[34,-92],[12,-112],[-22,-122],[40,-136],[4,-150],[24,-172],[-12,-182],[70,-120],[62,-176]]) pit(x,z,1.7,1.7);
-  for (const x of [14,96,118,170,212,240,290,318,350,366]) rects.push([x-2.2,Z-.8,x+2.2,Z+.8]);
-  const free=(x,z,r)=>!rects.some(q=>x>q[0]-r&&x<q[2]+r&&z>q[1]-r&&z<q[3]+r)&&!huts.some(h=>Math.abs(x-h)<4.4+r&&Math.abs(z-Z)<3.4+r);
+  // окопы [x0,z0,x1,z1,глубина]. Ломаная линия: прямые куски по 5 м со сдвигом. side: 1 к полю, -1 с тыла; dig: у какого куска блиндаж; lid: какие куски перекрыты
+  const DEEP=1.3, DIG=[], LIDS=[], TREN=[], dig=(a,b,c,d)=>{ const q=[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d),DEEP]; rects.push(q); TREN.push(q); };
+  for (const [x0,n,side,di,lid] of [[-104,6,-1,3,1],[-46,5,1,1,3],[26,7,1,5,1],[92,7,-1,3,5],[126,3,1,-1,1],[198,8,1,5,2],[232,5,-1,1,3],[270,5,-1,3,1],[324,7,1,3,5],[408,5,-1,1,3]]) {
+    const L=5.2, near=Z+side*4.3, far=Z+side*6.2; for (let i=0;i<n;i++) { const z=i%2?far:near, x=x0+i*L; dig(x,z-.62,x+L,z+.62); if (i) dig(x-.62,near-side*.62,x+.62,far+side*.62); if (i===lid) { LIDS.push([x+L/2,z]); } if (i===di) { const c=[x+L/2,z+side*1.9]; dig(c[0]-2,c[1]-1.3,c[0]+2,c[1]+1.3); DIG.push([...c,side]); } }
+    dig(x0+.3,near,x0+1.5,Z+side*2.0); dig(x0+n*L-1.4,n%2?near:far,x0+n*L-.2,Z+side*2.0); }
+  // одиночные щели, вырытые наспех
+  for (const [x,z] of [[-70,3],[-14,-4.6],[10,3.2],[70,-5],[79,4.4],[88,-6.4],[142,5.6],[166,-3.4],[180,5],[192,-5.8],[262,4.4],[301,-4.6],[312,5.2],[372,-5.6],[392,4.6],[400,-4]]) dig(x-.85,Z+z-.5,x+.85,Z+z+.5);
+  for (const c of DIG) LAND.pad(c[0],c[1],2.6,.45); for (const q of TREN) LAND.berm(q);
+  // обстрел: большие воронки в прогалинах и вмятины по всей посадке и рядом с ней
+  const clearOf=(x,z,r)=>!rects.some(q=>x>q[0]-r&&x<q[2]+r&&z>q[1]-r&&z<q[3]+r)&&!huts.some(h=>Math.hypot(x-h,z-Z)<7+r)&&!DIG.some(c=>Math.hypot(x-c[0],z-c[1])<4.6+r);
+  for (const [x,z] of [[72,-3],[80,-1.5],[184,2],[190,-1],[304,-2],[308,3.4],[-24,1],[340,-5.5],[250,3],[110,3.4]]) if (clearOf(x,Z+z,2.4)) pit(x,Z+z,1.7,1.7);
+  const DENT=[]; for (let i=0;i<900&&DENT.length<130;i++) { const u=R(), x=-122+R()*566, z=Z+(u<.72?(R()-.5)*23:(R()<.5?-1:1)*(20+R()*26)), r=1.5+R()*R()*2.6; if (!clearOf(x,z,r+.9)||LANE.off(x,z)<r+2.2||DENT.some(q=>Math.hypot(q[0]-x,q[1]-z)<(q[2]+r)*.8)) continue; DENT.push([x,z,r]); LAND.dent(x,z,r,.20+r*.13); }
+  const wounded=[380,LAND.h(380,Z),Z];
+  const free=(x,z,r)=>!rects.some(q=>x>q[0]-r&&x<q[2]+r&&z>q[1]-r&&z<q[3]+r)&&!DIG.some(c=>Math.abs(x-c[0])<3.6+r&&Math.abs(z-c[1]-c[2]*.3)<2.6+r)&&!LIDS.some(c=>Math.abs(x-c[0])<1.3+r&&Math.abs(z-c[1])<1.5+r)&&LANE.off(x,z)>2.2+r&&!huts.some(h=>Math.abs(x-h)<4.4+r&&Math.abs(z-Z)<3.4+r);
   add(0,-1.5,6.8,2.6,2.1,0x4f5b3a).btr=true;                                             // подбитая БМП лежит на боку
   // навесы из брёвен: сверху крыша, сзади и по бокам мешки. Под ними лечатся
   for (const x of huts) { add(x,Z,6,.35,4.6,0x7b5a3a,2.15); roofs.push([x-3,Z-2.3,x+3,Z+2.3]); add(x,Z-2.2,6,1.1,.6,0xa8935f); add(x,Z+2.2,2.4,1.1,.6,0xa8935f);
     for (const a of [-1,1]) for (const b of [-1,1]) add(x+a*2.8,Z+b*2.1,.25,2.15,.25,0x5e4527); }
-  const tree=(x,z,k=1)=>{ const h=2.7+R()*1.1, w=(3.2+R()*1.5)*k, g=[0x5d7f35,0x6b8c3c,0x4e7030,0x7c9645][R()*4|0], c=2+R(); add(x,z,.35+R()*.2,h,.35+R()*.2,0x6a4c2e);
+  const tree=(x,z,k=1,add_=add)=>{ const add=add_; const h=2.7+R()*1.1, w=(3.2+R()*1.5)*k, g=[0x5d7f35,0x6b8c3c,0x4e7030,0x7c9645][R()*4|0], c=2+R(); add(x,z,.35+R()*.2,h,.35+R()*.2,0x6a4c2e);
     add(x+(R()-.5)*.8,z+(R()-.5)*.8,w,c,w,g,h-.25,true); add(x+(R()-.5)*.9,z+(R()-.5)*.9,w*.62,1.7+R(),w*.62,g,h-.25+c,true); };
-  // посадка: четыре ряда деревьев и три прогалины, где укрытия сверху нет
-  for (let x=-62;x<402;x+=5.4) for (const dz of [-8.4,-3.6,3.6,8.4]) { const X=x+(R()-.5)*2.6, z=Z+dz+(R()-.5)*1.8; if (R()<.12||Math.abs(X-75)<9||Math.abs(X-187)<9||Math.abs(X-305)<9||!free(X,z,.6)) continue; tree(X,z); }
-  for (let i=0;i<58;i++) { const x=-60+R()*458, z=Z+(R()-.5)*22, w=1.3+R()*1.2; if (free(x,z,1.2)) add(x,z,w,.8+R()*.6,w,[0x5b7a33,0x7c9645][R()*2|0],0,true); } // кусты: спрятаться можно, защиты никакой
+  // блиндажи: накат из брёвен с землёй над ямой, вход из окопа. Щели: короткое перекрытие над окопом
+  for (const [x,z,d] of DIG) { const b=add(x,z-d*.0+d*.1,5.4,.8,3.2,0x5b4a35,.5); b.lid=b.dug=true; b.face=-d; roofs.push([x-2,z-1.35-(d>0?.25:0),x+2,z+1.35+(d>0?0:.25)]); for (const q of [-1,1]) add(x+q*2.45,z,.7,.5,2.7,0x5b4a35).dug=true; add(x,z+d*1.65,4.9,.5,.6,0x5b4a35).dug=true; }
+  for (const [x,z] of LIDS) { const b=add(x,z,2.24,.42,2.5,0x5b4a35,.48); b.lid=b.slit=true; roofs.push([x-1.12,z-.62,x+1.12,z+.62]); for (const q of [-1,1]) add(x,z+q*.98,2.2,.48,.40,0xa8935f).slit=true; }
+  // что сделали с деревом: 0 с листвой, 1 посечено, листва осталась местами, 2 голое, 3 ствол перебит, 4 пень
+  const hurtAt=x=>.70+.20*Math.sin(x*.027+.6)+.16*Math.sin(x*.071+2)+(Math.min(Math.abs(x-75),Math.abs(x-187),Math.abs(x-305))<20?.22:0);
+  const dead=(x,z,k,to)=>{ const h=[0,5.0+R()*1.0,4.8+R()*1.5,1.9+R()*1.3,.55+R()*.2,3.0+R()*1.8][k], w=k===4?.5:k===5?.12+R()*.08:.34+R()*.16, g=[0x6d7f35,0x7b8c3c,0x5e7030][R()*3|0]; to(x,z,w,h,w,0x6a4c2e).tree=k; if (k===1) to(x+(R()-.5)*1.2,z+(R()-.5)*1.2,1.7+R()*.8,1.5+R()*.6,1.7+R()*.8,g,2.6+R()*.8,true).part=true; };
+  // посадка: четыре ряда деревьев. В трёх прогалинах от них остались пни и обломки
+  for (let x=-122;x<440;x+=5.2) for (const dz of [-8.4,-3.4,3.4,8.4]) { const X=x+(R()-.5)*2.8, z=Z+dz+(R()-.5)*2.0, gap=Math.abs(X-75)<9||Math.abs(X-187)<9||Math.abs(X-305)<9, k=R(), q=R(); if (q<(gap?.40:.08)||!free(X,z,.6)) continue;
+    const H=hurtAt(X); if (gap) dead(X,z,k<.35?4:k<.75?3:2,add); else if (k>H) tree(X,z); else { const m=k/H; dead(X,z,m<.30?1:m<.70?2:m<.90?3:4,add); } }
+  // тонкие голые палки: подрост, с которого взрывами сбило листву
+  for (let i=0,n=0;i<900&&n<210;i++) { const x=-122+R()*562, z=Z+(R()-.5)*21; if (!free(x,z,.5)||Math.abs(z-Z)<1.6||boxes.some(b=>b.tree===5&&Math.hypot(b.min[0]-x,b.min[2]-z)<1.3)) continue; dead(x,z,5,add); n++; }
+  // продолжение посадки за краем боя: только на вид
+  const outer=[], view=(x,z,w,h,l,col,y=0,leaf=false)=>{ const b={min:[x-w/2,y,z-l/2],max:[x+w/2,y+h,z+l/2],col}; if (leaf) b.leaf=true; outer.push(b); return b; };
+  for (const [a,b] of [[-215,-125],[462,560]]) for (let x=a;x<b;x+=5.4) for (const dz of [-8,-2.7,2.7,8]) { const X=x+(R()-.5)*3, z=Z+dz+(R()-.5)*2, k=R(); if (R()<.1||LANE.off(X,z)<4) continue; if (k>.45) tree(X,z,1,view); else dead(X,z,k<.12?1:k<.32?2:k<.42?3:4,view); }
+  for (let i=0;i<78;i++) { const x=-118+R()*556, z=Z+(R()-.5)*22, w=1.3+R()*1.2; if (free(x,z,1.2)) add(x,z,w,.8+R()*.6,w,[0x5b7a33,0x7c9645][R()*2|0],0,true); } // кусты: спрятаться можно, защиты никакой
   for (const [x,z,v] of [[-20,-198,0],[62,-205,1],[84,-199,0],[128,-206,0],[178,-203,1],[195,-198,0],[228,-205,1],[285,-198,0],[308,-205,0],[334,-203,1],[393,-198,1]]) if (free(x,z,.5)) add(x,z,v?.7:3.4,.75,v?3.4:.7,0x6a4c2e);   // поваленные стволы
   // поле: тюки соломы, за ними можно спрятаться и поставить на них пулемёт
   for (let i=0,n=0;i<400&&n<34;i++) { const x=-55+R()*150, z=-16-R()*166; if (!free(x,z,2.2)||boxes.some(b=>!b.leaf&&Math.hypot((b.min[0]+b.max[0])/2-x,(b.min[2]+b.max[2])/2-z)<9)) continue; add(x,z,1.9,1.25,1.6,0xe2bd55); n++; }
@@ -454,14 +495,16 @@ const MISSION = (()=>{
   for (let x=-240;x<540;x+=60) { add(x,13,.35,8.5,.35,0x6a4c2e); add(x,13,.2,.2,2.6,0x6a4c2e,7.8); }
   for (let x=-200;x<520;x+=9) if (R()>.15) tree(x+R()*4,140+R()*9,1.5);
   // все предметы стоят на своей высоте; g: высота земли под предметом
-  for (const b of boxes) { b.g=LAND.h((b.min[0]+b.max[0])/2,(b.min[2]+b.max[2])/2); b.min[1]+=b.g; b.max[1]+=b.g; }
+  for (const b of [...boxes,...outer]) { b.g=LAND.h((b.min[0]+b.max[0])/2,(b.min[2]+b.max[2])/2); b.min[1]+=b.g; b.max[1]+=b.g; }
   // сетка 8 м: что рядом с точкой
+  const pits=new Map(); for (const q of rects) { q[4]??=.9; for (let x=Math.floor(q[0])>>3;x<=Math.floor(q[2])>>3;x++) for (let z=Math.floor(q[1])>>3;z<=Math.floor(q[3])>>3;z++) { const k=x*4096+z; pits.has(k)?pits.get(k).push(q):pits.set(k,[q]); } }
+  const pitAt=(x,z)=>{ const L=pits.get((Math.floor(x)>>3)*4096+(Math.floor(z)>>3)); let d=0; if (L) for (const q of L) if (q[4]>d&&x>=q[0]&&x<=q[2]&&z>=q[1]&&z<=q[3]) d=q[4]; return d; };
   const cells=new Map(), key=(x,z)=>(x>>3)*4096+(z>>3); for (const b of boxes) for (let x=Math.floor(b.min[0]-1)>>3;x<=Math.floor(b.max[0]+1)>>3;x++) for (let z=Math.floor(b.min[2]-1)>>3;z<=Math.floor(b.max[2]+1)>>3;z++) { const k=x*4096+z; cells.has(k)?cells.get(k).push(b):cells.set(k,[b]); }
   const near=(x,z)=>cells.get(key(Math.floor(x),Math.floor(z)))||[];
-  return {id:'mission', open:true, depth:.9, rects, roofs, huts, wounded, evac, boxes, near, center:[160,-100], far:640, bounds:[-125,-300,460,70], pre:[-70,-230,420,0]};
+  return {id:'mission', open:true, depth:.9, rects, roofs, huts, wounded, evac, boxes, near, center:[160,-100], far:640, bounds:[-125,-300,460,70], pre:[-130,-240,462,0], pitAt, trench:TREN, dug:DIG, lids:LIDS, dents:DENT, outer};
 })();
 // боец на открытой карте: мешают стволы, мешки, техника; листва и крыши не мешают
-const walkable=(x,z)=>{ const q=MISSION.bounds; if (x<q[0]||x>q[2]||z<q[1]||z>q[3]) return false; for (const b of MISSION.near(x,z)) if (!b.leaf&&b.min[1]-b.g<1.4&&b.max[1]-b.g>.3&&x>b.min[0]-.3&&x<b.max[0]+.3&&z>b.min[2]-.3&&z<b.max[2]+.3) return false; return true; };
+const walkable=(x,z)=>{ const q=MISSION.bounds; if (x<q[0]||x>q[2]||z<q[1]||z>q[3]) return false; for (const b of MISSION.near(x,z)) if (!b.leaf&&b.min[1]-b.g<1.4&&b.max[1]-b.g>.3&&!(b.lid&&MISSION.pitAt(x,z))&&x>b.min[0]-.3&&x<b.max[0]+.3&&z>b.min[2]-.3&&z<b.max[2]+.3) return false; return true; };
 // низкая опора для сошек: тюк, бревно, мешки
 const lowWall=(x,z)=>MISSION.near(x,z).some(b=>!b.leaf&&b.min[1]-b.g<.1&&b.max[1]-b.g>.6&&b.max[1]-b.g<1.4&&x>b.min[0]&&x<b.max[0]&&z>b.min[2]&&z<b.max[2]);
 const leafy=(x,z)=>MISSION.near(x,z).some(b=>b.leaf&&b.min[1]-b.g>1.8&&x>b.min[0]-.5&&x<b.max[0]+.5&&z>b.min[2]-.5&&z<b.max[2]+.5);
@@ -473,11 +516,11 @@ const ACT_T=[0,MS.revive,MS.call,.7,.5,.4,1.3];
 const THROWN=[[-8.4,-3.4],[-6.2,-7.6],[-11.2,-6.4]], SEATS=[null,[[-2.45,.50,.60],[-1.75,.50,-.60],[-2.75,.50,-.60]],[[-.5,.55,-1],[.5,.55,-1.1],[0,.55,-.1]]];
 
 class Mission {
-  constructor(B) { this.B=B; this.stage=0; this.t=0; this.x=-MS.ride*MS.speed; this.ev={z:-700,v:0,stall:0}; this.w={p:[...MISSION.wounded],by:-1,in:false}; this.eta=MS.wait; this.go=MS.leave;
+  constructor(B) { this.B=B; this.stage=0; this.t=0; this.x=-MS.ride*MS.speed; this.ev={z:-9999,v:0,stall:0}; this.w={p:[...MISSION.wounded],by:-1,in:false}; this.eta=MS.wait; this.go=MS.leave;
     for (const s of B.sol) { Object.assign(s,{ride:1,down:0,carry:false,act:0,prog:0,lock:false,quiet:9,yaw:s.i?Math.PI:0}); this.sit(s); } }
   sit(s) { s.v=[0,0,0]; s.sprint=false;
     if (s.ride===3) { const e=THROWN[s.i], k=clamp((this.t-MS.roll)/MS.air,0,1), x=-3.6+(e[0]+3.6)*k, z=.2+(e[1]-.2)*k, g=groundAt(x,z); s.p=[x,g+(1-k)*.9+7*k*(1-k),z]; s.h=.3+(s.act===6?1.4*smooth(.15,1,s.prog):0); return; }
-    const o=SEATS[s.ride][s.i], X=s.ride===1?this.x:MISSION.evac[0], z=s.ride===1?0:this.ev.z; s.p=[X+o[0],LAND.h(X,z)+o[1],z+o[2]]; s.h=s.ride===1?1.13:1.05; }
+    const o=SEATS[s.ride][s.i], [cx,cz]=s.ride===1?[this.x,0]:LANE.at(this.ev.z), [X,z]=s.ride===1?[this.x+o[0],o[2]]:vanAt(this.ev.z,[o[0],o[2]]); s.p=[X,LAND.h(cx,cz)+o[1],z]; s.h=s.ride===1?1.13:1.05; }
   to(n) { this.stage=n; this.t=0; this.B.ev('stage',{n}); }
   safe() { return this.stage===0||this.stage===1&&this.t<MS.safe; }
   covered(p) { return leafy(p[0],p[2])||roofed(p[0],p[2]); }
@@ -492,12 +535,12 @@ class Mission {
     else if (this.stage===1&&S.some(s=>isUp(s)&&!s.ride&&s.p[2]<MS.lineZ+11)) this.to(2);
     else if ((this.stage===1||this.stage===2)&&S.some(s=>isUp(s)&&flat2(s.p,w.p[0],w.p[2])<8)) this.to(3);
     if (e.stall>0) e.stall-=dt;
-    if (this.stage===4) { if (e.stall<=0) this.eta-=dt; e.z=MISSION.evac[1]-Math.max(0,this.eta)*14; if (this.eta<=0) { e.z=MISSION.evac[1]; this.to(5); } }
+    if (this.stage===4) { if (e.stall<=0) this.eta-=dt; e.z=-LANE.left(this.eta); if (this.eta<=0) { e.z=0; this.to(5); } }
     if (this.stage===5) {
-      if (w.by>=0&&flat2(S[w.by].p,MISSION.evac[0],e.z)<4.2) { S[w.by].carry=false; w.by=-1; w.in=true; B.ev('loaded'); }
+      if (w.by>=0&&flat2(S[w.by].p,...MISSION.evac)<4.2) { S[w.by].carry=false; w.by=-1; w.in=true; B.ev('loaded'); }
       if (w.in&&S.some(s=>s.ride===2)) { this.go-=dt; if (e.stall<=0&&(this.go<=0||S.every(s=>s.hp<=0||s.ride===2))) this.to(6); } }
-    if (this.stage===6) { e.v=Math.min(15,e.v+5*dt); e.z+=e.v*dt; }
-    if (w.by>=0) w.p=[...S[w.by].p]; else if (w.in) w.p=[MISSION.evac[0],LAND.h(MISSION.evac[0],e.z),e.z];
+    if (this.stage===6) { e.v=Math.min(9,e.v+2.6*dt); e.z+=e.v*dt; }
+    if (w.by>=0) w.p=[...S[w.by].p]; else if (w.in) { const c=LANE.at(e.z); w.p=[c[0],LAND.h(c[0],c[1]),c[1]]; }
     for (const s of S) { if (s.hp<=0) continue; if (s.ride) { this.sit(s); continue; } s.quiet+=dt;
       if (s.down) { if (!S.some(o=>o.act===1&&o.prog>0&&o.aim===s.i)) s.down-=dt; if (s.down<=0) { s.down=0; s.hp=0; B.ev('dead',{i:s.i,v:[0,2,0]}); } }
       else if (s.quiet>6&&s.hp<MS.regenTo) s.hp=Math.min(MS.regenTo,s.hp+MS.regen*dt); }
@@ -512,7 +555,7 @@ class Mission {
     s.hp=1; s.down=MS.bleed; s.rl=s.heat=s.bip=0; this.drop(s); B.ev('downed',{i:s.i}); return 1;
   }
   drop(s) { if (!s.carry) return; s.carry=false; this.w.by=-1; this.w.p=[s.p[0],groundAt(s.p[0],s.p[2]),s.p[2]]; }
-  boom(p,R) { const e=this.ev; if ((this.stage===4&&this.eta<20||this.stage===5)&&e.stall<=0&&Math.hypot(p[0]-MISSION.evac[0],p[2]-e.z)<4.5) { e.stall=MS.stall; this.B.ev('stall'); } }
+  boom(p,R) { const e=this.ev, c=LANE.at(e.z); if ((this.stage===4&&this.eta<40||this.stage===5)&&e.stall<=0&&Math.hypot(p[0]-c[0],p[2]-c[1])<4.5) { e.stall=MS.stall; this.B.ev('stall'); } }
   // --- что доступно бойцу сейчас ---
   can(s) {
     if (s.ride===3&&isUp(s)) return this.t>MS.roll+MS.air+MS.lie+(s.human?0:s.i*.35)?6:0; // лежит: держать E, чтобы подняться
@@ -520,7 +563,7 @@ class Mission {
     if (s.carry) return 4; const m=this.B.sol.filter(o=>o.down>0&&dist(o.p,s.p)<2.3).sort((a,b)=>dist(a.p,s.p)-dist(b.p,s.p))[0]; if (m) { s.aim=m.i; return 1; }
     if (this.stage===3&&flat2(s.p,w.p[0],w.p[2])<3) return 2;
     if (this.stage>=4&&this.stage<6&&!w.in&&w.by<0&&flat2(s.p,w.p[0],w.p[2])<2.6) return 3;
-    if (this.stage===5&&w.in&&flat2(s.p,MISSION.evac[0],this.ev.z)<4.5) return 5; return 0;
+    if (this.stage===5&&w.in&&flat2(s.p,...MISSION.evac)<4.5) return 5; return 0;
   }
   use(s,q,dt) {
     s.ask=!!q.use; if (s.ride===3&&(!s.human||this.t>MS.roll+9)) q={...q,use:true}; const a=this.can(s); if (a!==s.act) { s.act=a; s.prog=0; if (q.use) s.lock=s.lock||s.did; } s.did=false; if (!q.use) { s.lock=false; s.prog=0; return; } if (!a||s.lock) return;
@@ -544,7 +587,7 @@ class Mission {
     if (this.stage<=1) return go(s.i*7,MS.lineZ+4,3);
     if (this.stage===2) return go(Math.min(w.p[0],s.p[0]+20),MS.lineZ+(s.i-1)*2.2,2);
     if (this.stage===3&&me(ups,w.p)) return go(w.p[0],w.p[2]+1,1.5,true);
-    if (s.hp<60) return go(w.p[0]-1,w.p[2]+.6,1); return go(w.p[0]+(s.i-1)*7,MS.lineZ+(s.i===1?6:3.5),2);
+    if (this.stage===4&&this.eta>32&&s.i>0) { const H=[[352.6,MS.lineZ+6.2],[343.0,MS.lineZ+7.4],[372,MS.lineZ-5.6]][s.i]; return go(H[0],H[1],.7); } if (s.hp<60) return go(w.p[0]-1,w.p[2]+.6,1); return go(w.p[0]+(s.i-1)*7,MS.lineZ+(s.i===1?6:3.5),2);
   }
   steer(s,q,r,cls) {
     const A=s.ai; if (!A.goal) return; const x=A.goal[0]-s.p[0], z=A.goal[1]-s.p[2], l=Math.hypot(x,z);
@@ -580,11 +623,12 @@ const TRENCH = {depth:1.5, rects:[
   center:[0,82], far:420, bounds:[-40,60,40,110], pre:[-31,73,31,99]};
 // карта, на которой идёт бой: траншея или миссия. Меняется до начала боя, одинаково у хозяина и гостей
 let MAP=TRENCH; const setMap=id=>{ MAP=id==='mission'?MISSION:TRENCH; };
-const inTrench = (x,z,r=0) => { for (const q of MAP.rects) if (x-r>=q[0]&&x+r<=q[2]&&z-r>=q[1]&&z+r<=q[3]) return true; return false; };
+const inTrench = (x,z,r=0) => { if (MAP.open&&!r) return MISSION.pitAt(x,z)>0; for (const q of MAP.rects) if (x-r>=q[0]&&x+r<=q[2]&&z-r>=q[1]&&z+r<=q[3]) return true; return false; };
 const canStand = (x,z) => MAP.open ? walkable(x,z) : inTrench(x-.3,z-.3)&&inTrench(x+.3,z-.3)&&inTrench(x-.3,z+.3)&&inTrench(x+.3,z+.3);
 const hill = (x,z) => MAP.open ? LAND.h(x,z) : 0; // земля без ям
-const inPit = (x,z) => x>MAP.pre[0]&&x<MAP.pre[2]&&z>MAP.pre[1]&&z<MAP.pre[3]&&inTrench(x,z);
-const groundAt = (x,z) => hill(x,z)-(inPit(x,z)?MAP.depth:0);
+const pitAt = (x,z) => MAP.open?MISSION.pitAt(x,z):inPit(x,z)?MAP.depth:0;
+const inPit = (x,z) => MAP.open ? MISSION.pitAt(x,z)>0 : x>MAP.pre[0]&&x<MAP.pre[2]&&z>MAP.pre[1]&&z<MAP.pre[3]&&inTrench(x,z);
+const groundAt = (x,z) => hill(x,z)-pitAt(x,z);
 const roofed = (x,z) => MAP.roofs.some(q=>x>q[0]&&x<q[2]&&z>q[1]&&z<q[3]);
 const inDugout = (x,z) => MAP.open ? roofed(x,z) : z>91.5 && Math.abs(x)>8.5;
 const ROOFS = TRENCH.roofs.map(q=>({min:[q[0],.4,q[1]],max:[q[2],.85,q[3]],col:0x7b5a3a}));
@@ -600,7 +644,7 @@ function clear(a, b, boxes) {
   for (const o of boxes) { let t0=0,t1=1; for (let i=0;i<3&&t0<=t1;i++) { if (Math.abs(d[i])<1e-9) { if (a[i]<o.min[i]||a[i]>o.max[i]) t1=-1; continue; }
     let u=(o.min[i]-a[i])/d[i], w=(o.max[i]-a[i])/d[i]; if (u>w) [u,w]=[w,u]; if (u>t0) t0=u; if (w<t1) t1=w; } if (t0<=t1) return false; }
   if (MAP.open) { // бугры и склоны заслоняют; у ямы проверяем чаще, потому что её край резкий
-    const low=t=>{ const x=a[0]+d[0]*t, y=a[1]+d[1]*t, z=a[2]+d[2]*t; if (y>12) return false; const h=hill(x,z)-.1; return y<h&&(y<h-MAP.depth||!inPit(x,z)); };
+    const low=t=>{ const x=a[0]+d[0]*t, y=a[1]+d[1]*t, z=a[2]+d[2]*t; if (y>12) return false; const h=hill(x,z)-.1; return y<h&&y<h-MISSION.pitAt(x,z); };
     for (let s=1.2;s<L-.6;s+=1.2) if (low(s/L)) return false;
     if (inPit(a[0],a[2])) for (let s=.15;s<Math.min(L,5);s+=.15) if (low(s/L)) return false; if (inPit(b[0],b[2])) for (let s=.15;s<Math.min(L,5);s+=.15) if (low(1-s/L)) return false;
   } else if (a[1]<0||b[1]<0) { const n=Math.ceil(L/.15); for (let i=1;i<n;i++) { const y=a[1]+d[1]*i/n; if (y<0&&y<groundAt(a[0]+d[0]*i/n,a[2]+d[2]*i/n)) return false; } }
@@ -779,7 +823,7 @@ class Battle {
   // --- ИИ пилота: подлетает, кружит, пикирует; сбросник висит над целью ---
   aiDrone(dt) {
     const d=this.d, A=this.pa, k=this.dd.pilot, sp=this.f.ai*k; A.t+=dt; A.cd-=dt;
-    const live=this.sol.filter(s=>isUp(s)&&!s.ride); if (this.ms&&!live.length&&this.ms.stage===5) live.push({p:[MISSION.evac[0],groundAt(MISSION.evac[0],this.ms.ev.z),this.ms.ev.z],h:1.7,hp:1,i:9}); if (!live.length) return {a:[0,0,0],yaw:0};
+    const live=this.sol.filter(s=>isUp(s)&&!s.ride); if (this.ms&&!live.length&&this.ms.stage===5) live.push({p:[MISSION.evac[0],groundAt(...MISSION.evac),MISSION.evac[1]],h:1.7,hp:1,i:9}); if (!live.length) return {a:[0,0,0],yaw:0};
     let s=this.sol[A.tgt]; if (!s||!isUp(s)||s.ride||A.re<this.t) { A.re=this.t+5; const sc=x=>dist(x.p,d.p)*.3+(roofed(x.p[0],x.p[2])?60:0)+(x.h<1.3?8:0)+Math.random()*22; s=live.map(x=>[sc(x),x]).sort((a,b)=>a[0]-b[0])[0][1]; A.tgt=s.i; }
     // видит цель с запаздыванием и ошибкой
     A.lag=A.lag?A.lag.map((v,i)=>v+(s.p[i]-v)*Math.min(1,dt*3.2*k)):[...s.p];
@@ -908,12 +952,12 @@ class Mirror {
 const $ = id => document.getElementById(id);
 let play='free', B=null; // play: free полёт, inf бой за пехоту, drone бой за дрон
 // ---------- настройки ----------
-const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,role:'0',lesson:'1',camT:15,camZ:10,pal:'white',diff:'normal',voice:1,name:'',map:'mission',vol:.4,pad:null};
+const S = {craft:'racer',gas:'assist',cam:25,sens:1,wind:'0',inv:false,tips:true,aim:true,arrow:true,role:'0',lesson:'1',camT:15,camZ:10,pal:'white',diff:'normal',voice:1,name:'',map:'mission',vol:.4,pad:null};
 try { const old=JSON.parse(localStorage.getItem('fpv')||'{}'); if (!old.camSet&&(old.auto||old.cam===15)) delete old.cam; // угол из старых версий: берём новый обычный
   delete old.auto; Object.assign(S, old); } catch {}
 S.camSet=true; // угол уже новый, больше не трогать
 const save = () => { try { localStorage.setItem('fpv', JSON.stringify(S)); } catch {} };
-for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','role','lesson','pal','diff','voice']) {
+for (const k of ['craft','gas','cam','sens','wind','inv','tips','vol','aim','arrow','role','lesson','pal','diff','voice']) {
   const el = $('s-'+k), box = el.type==='checkbox';
   box ? el.checked=S[k] : el.value=S[k];
   el.addEventListener('input', () => {
@@ -1011,7 +1055,7 @@ function moveTo(g,before){ for(const o of [...scene.children]) if(!before.has(o)
 moveTo(yard,keep); wild.visible=false; scene.add(yard,wild);
 const yardBoxes=boxes; let btr=null, van=null, hero=null, smokes=[];
 // ---------- техника, навесы, тюки, дома, столбы: модели из Blender ----------
-const NAMES_P=['assets/bmp.glb','assets/van.glb','assets/props.glb']; let asked=false;
+const NAMES_P=['assets/bmp.glb','assets/van.glb','assets/props.glb','assets/line.glb']; let asked=false;
 function askProps(){ if(asked) return; asked=true; for(const f of NAMES_P) GLB.load(f,g=>{ g.scene.traverse(m=>{ if(m.isMesh){ const q=m.material; q.vertexColors=false; for(const t of [q.map,q.normalMap,q.roughnessMap]) if(t) t.anisotropy=8; } }); for(const o of [...g.scene.children]) loaded(o.name,o); }); }
 function vehicle(kind){ const g=new THREE.Group(), q=new THREE.Group(); q.rotation.y=kind==='btr'?-Math.PI/2:Math.PI; g.add(q); let own=null; kit(q,kind,m=>{ m.material=own??=m.material.clone(); m.material.envMapIntensity=.9; g.wreck=null;
     if(kind==='btr'&&!m.material.soot){ m.material.soot={value:0}; g.soot=m.material.soot; m.material.onBeforeCompile=z=>{ z.uniforms.soot=g.soot; z.vertexShader=z.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vG;').replace('#include <begin_vertex>','#include <begin_vertex>\nvG=position;'); z.fragmentShader=z.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vG;uniform float soot;float sootK=0.;float s3(vec3 p){return sin(p.x*3.1+p.y*2.3)*sin(p.z*2.7+p.x*1.9)*.5+sin(p.x*7.3-p.z*6.1)*sin(p.y*8.7+p.z*3.3)*.3+sin(p.y*17.+p.x*13.)*sin(p.z*15.)*.2;}').replace('#include <map_fragment>','#include <map_fragment>\n{float d=length((vG-vec3(.3,2.1,1.0))*vec3(.9,.8,.55))+s3(vG)*.45;float k=sootK=soot*(1.-smoothstep(.5,2.1,d));diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.45*soot),vec3(.012,.011,.010),k*.94);}').replace('#include <opaque_fragment>','outgoingLight*=1.-.80*sootK;\n#include <opaque_fragment>'); }; } });
@@ -1027,7 +1071,7 @@ function lying(){ const g=new THREE.Group(), lay=new THREE.Group(), B=joints(); 
 function wires(P){ const V=[]; for(let i=0;i<P.length-1;i++) for(const dz of [-1.18,-.45,.45,1.18]){ const a=P[i], b=P[i+1], s=1.1+((i*7+dz*10)%3)*.12; for(let k=0;k<14;k++) for(const t of [k/14,(k+1)/14]) V.push(a[0]+(b[0]-a[0])*t,8.12+a[2]+(b[2]-a[2])*t-s*4*t*(1-t),a[1]+dz+(b[1]-a[1])*t); } const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(V,3)); const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x1c1e20})); l.frustumCulled=false; scene.add(l); }
 // земля, выброшенная из воронки, и осыпавшиеся края. Правила знают прямоугольную яму, вал лежит вокруг и поверх её стенок
 const clod=(x,z)=>Math.sin(x*3.1+z*1.7)*.5+Math.sin(x*7.3-z*5.9)*.3+Math.sin(x*13.7+z*17.1)*.2;
-function rims(mat){ const M=new Map(); for(const q of MISSION.rects){ const id=((q[0]+q[2])/2).toFixed(2)+'|'+((q[1]+q[3])/2).toFixed(2); (M.get(id)||M.set(id,[]).get(id)).push(q); } const P=[],U=[],C=[],I=[], S=[[-.42,-.905],[-.26,-.74],[-.10,-.30],[-.03,.03],[.12,.17],[.42,.20],[.85,.11],[1.35,.02],[1.6,-.04]], n=72;
+function rims(mat){ const M=new Map(); for(const q of MISSION.rects){ if(MISSION.trench.includes(q)) continue; const id=((q[0]+q[2])/2).toFixed(2)+'|'+((q[1]+q[3])/2).toFixed(2); (M.get(id)||M.set(id,[]).get(id)).push(q); } const P=[],U=[],C=[],I=[], S=[[-.42,-.905],[-.26,-.74],[-.10,-.30],[-.03,.03],[.12,.17],[.42,.20],[.85,.11],[1.35,.02],[1.6,-.04]], n=72;
   for(const L of M.values()){ const x=(L[0][0]+L[0][2])/2, z=(L[0][1]+L[0][3])/2, big=L.length>1, v0=P.length/3; for(let i=0;i<=n;i++){ const a=(i%n)/n*6.28319, c=Math.cos(a), s=Math.sin(a); let r=0; for(const q of L) r=Math.max(r,Math.min((q[2]-q[0])/2/Math.max(1e-4,Math.abs(c)),(q[3]-q[1])/2/Math.max(1e-4,Math.abs(s)))); // расстояние до края ямы в эту сторону
       S.forEach(([o,h],j)=>{ const w=clod(x+c*(r+o)*.8,z+s*(r+o)*.8), k=big?1.15:.55, f=o>0?Math.min(1,o/.42):0, rr=big?r+(1.95-r)*f:r, q=rr+(o>0?o*k*(1+.28*w):o), X=x+c*q, Z=z+s*q, y=o>-.05?h*k*(1+.8*w)+(j<7&&o>0?.02*Math.sin(X*19+Z*23):0):h+.04*w; P.push(X,LAND.h(X,Z)+Math.max(y,j===0?-.92:-9),Z); U.push(X/1.6,Z/1.6+h*.5); const d=o<-.05?.55:.72+.2*w; C.push(d,d,d); }); }
     const m=S.length; for(let i=0;i<n;i++) for(let j=0;j<m-1;j++){ const a=v0+i*m+j; I.push(a,a+1,a+m+1,a,a+m+1,a+m); } }
@@ -1047,7 +1091,7 @@ function furnish(rest){ const L={bale:[],hut:[],house:[],pole:[]}, o=new THREE.O
   { const S=rest.filter(b=>b.col===0xe2bd55||[0x7b5a3a,0xa8935f,0x5e4527].includes(b.col)&&MISSION.huts.some(h=>Math.abs((b.min[0]+b.max[0])/2-h)<4)), im=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false}),S.length); o.rotation.set(0,0,0); S.forEach((b,i)=>{ const d=[0,1,2].map(q=>b.max[q]-b.min[q]); o.position.set(...[0,1,2].map(q=>(b.min[q]+b.max[q])/2)); o.scale.set(d[0]*.95,d[1]*.93,d[2]*.90); o.updateMatrix(); im.setMatrixAt(i,o.matrix); }); im.castShadow=true; im.computeBoundingSphere(); wild.add(im); } P.sort((a,b)=>a[0]-b[0]); wires(P); }
 
 // валки соломы за комбайном: невысокие гряды, рядами вдоль поля
-function windrows(){ const P=[],U=[],C=[],I=[], R=rng(17), pits=MISSION.rects; for(let k=2;k<21;k++){ const z0=-(4.5+9*k)+.0, n=425; let v0=P.length/3; for(let i=0;i<=n;i++){ const x=-118+i*1.45, wob=.22*Math.sin(x*.11+k*2)+.10*Math.sin(x*.53+k), gap=Math.sin(x*.083+k*3.7)+.6*Math.sin(x*.21+k*1.9), near=pits.some(q=>x>q[0]-2.4&&x<q[2]+2.4&&z0>q[1]-2.4&&z0<q[3]+2.4), h=near?0:clamp((gap+1.0)*1.4,0,1)*(.13+.11*R()), w=h>0?.48+.22*R():.2; for(let j=0;j<=6;j++){ const t=j/3-1, y=h*(1-t*t)**.7*(.75+.5*R())-(Math.abs(t)===1?.03:0)-(h===0?.05:0); { const X=x+(R()-.5)*.5, zz=z0+wob+t*w; P.push(X,GRID.y(X,zz)+y,zz); } U.push(x*.42,t*.35+k*.37); const s=(.80+.55*(1-t*t))*(.8+.4*R()); C.push(s,s*.97,s*.88); } }
+function windrows(){ const P=[],U=[],C=[],I=[], R=rng(17), pits=MISSION.rects; for(let k=2;k<21;k++){ const z0=-(4.5+9*k)+.0, n=425; let v0=P.length/3; for(let i=0;i<=n;i++){ const x=-118+i*1.45, wob=.22*Math.sin(x*.11+k*2)+.10*Math.sin(x*.53+k), gap=Math.sin(x*.083+k*3.7)+.6*Math.sin(x*.21+k*1.9), near=LANE.off(x,z0)<3.2||pits.some(q=>x>q[0]-2.4&&x<q[2]+2.4&&z0>q[1]-2.4&&z0<q[3]+2.4), h=near?0:clamp((gap+1.0)*1.4,0,1)*(.13+.11*R()), w=h>0?.48+.22*R():.2; for(let j=0;j<=6;j++){ const t=j/3-1, y=h*(1-t*t)**.7*(.75+.5*R())-(Math.abs(t)===1?.03:0)-(h===0?.05:0); { const X=x+(R()-.5)*.5, zz=z0+wob+t*w; P.push(X,GRID.y(X,zz)+y,zz); } U.push(x*.42,t*.35+k*.37); const s=(.80+.55*(1-t*t))*(.8+.4*R()); C.push(s,s*.97,s*.88); } }
     for(let i=0;i<n;i++) for(let j=0;j<6;j++){ const a=v0+i*7+j; I.push(a,a+1,a+8,a,a+8,a+7); } }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2)); g.setAttribute('color',new THREE.Float32BufferAttribute(C,3)); g.setIndex(I); g.computeVertexNormals(); const m=new THREE.MeshStandardMaterial({map:pic('stubble_c'),normalMap:pic('stubble_n',false),normalScale:new THREE.Vector2(1.6,1.6),color:0xffecc0,vertexColors:true,roughness:.95,side:THREE.DoubleSide}); m.color.multiplyScalar(1.45); const o=new THREE.Mesh(g,m); o.receiveShadow=true; scene.add(o); }
 // ---------- природа: земля, трава, деревья ----------
@@ -1060,15 +1104,19 @@ function paintLand(W){ const c=document.createElement('canvas'), k=W/(AREA[2]-AR
   for(let i=0;i<260;i++) blob(AREA[0]+R()*600,AREA[1]+R()*370,2+R()*7,D,.28);
   for(let i=0;i<150;i++){ const x=AREA[0]+R()*600, z=AREA[1]+R()*370, n=2+R()*7|0; for(let j=0;j<n;j++) blob(x+(R()-.5)*n*1.6,z+(R()-.5)*n*1.1,.7+R()*1.9,G,.35+R()*.35); }                         // бурьян островками
   for(const z of [-30,-64,-98,-132,-166]) for(const d of [-1,1]) for(let x=AREA[0];x<AREA[2];x+=.7) blob(x,z+d+(R()-.5)*.12,.34+R()*.12,D,.42);         // колеи трактора
-  for(let x=-76;x<416;x+=2.2) for(const d of [-11,-7.5,-3.5,0,3.5,7.5,11]) blob(x+(R()-.5)*3,Z+d*1.05+(R()-.5)*3,3.2+R()*2.6,G,.9);                         // посадка с рваным краем
-  for(let i=0;i<170;i++) blob(-70+R()*480,Z+(R()<.5?-1:1)*(14+R()*5),1.2+R()*2.4,G,.8);
+  for(let x=-128;x<446;x+=2.2) for(const d of [-11,-7.5,-3.5,0,3.5,7.5,11]) blob(x+(R()-.5)*3,Z+d*1.05+(R()-.5)*3,3.2+R()*2.6,G,.9);                         // посадка с рваным краем
+  for(let i=0;i<210;i++) blob(-126+R()*572,Z+(R()<.5?-1:1)*(14+R()*5),1.2+R()*2.4,G,.8);
   for(let x=AREA[0];x<AREA[2];x+=2) for(const d of [-6,6]) blob(x+R()*2,d+(R()-.5),2+R()*1.2,G,.8);                                                       // обочины
-  for(let i=0;i<700;i++) blob(-70+R()*480,Z+(R()-.5)*24,.5+R()*1.6,D,.30+R()*.35);                                                                         // проплешины с опавшей листвой
-  let pz=Z; for(let x=-72;x<408;x+=.5){ pz+=((Z+Math.sin(x*.06)*.9)-pz)*.2+(R()-.5)*.12; blob(x,pz,.62+R()*.35,D,.62); }                                    // тропа
-  const E=MISSION.evac[0]; for(let z=AREA[1];z<AREA[3];z+=.6) for(const d of [-.95,.95]) blob(E+d+(R()-.5)*.1,z,.75+R()*.25,D,.9);
-  for(const q of MISSION.rects){ const x=(q[0]+q[2])/2, z=(q[1]+q[3])/2, w=(q[2]-q[0])/2, l=(q[3]-q[1])/2, r=Math.max(w,l); g.fillStyle='#00f'; g.fillRect(q[0]-.3,q[1]-.3,w*2+.6,l*2+.6); blob(x,z,r*2.4,D,.9); for(let i=0;i<22;i++){ const a=R()*6.28,d=r*(1.1+R()*1.8); blob(x+Math.cos(a)*d,z+Math.sin(a)*d,.3+R()*.7,D,.8); } }
+  for(let i=0;i<2300;i++) blob(-124+R()*568,Z+(R()-.5)*24,.5+R()*1.6,D,.30+R()*.35);                                                                         // проплешины с опавшей листвой
+  let pz=Z; for(let x=-118;x<440;x+=.5){ pz+=((Z+Math.sin(x*.06)*.9)-pz)*.2+(R()-.5)*.12; blob(x,pz,.62+R()*.35,D,.62); }                                    // тропа
+  for(let q=-420;q<560;q+=1.1){ const [x,z]=LANE.at(q); for(const d of [-3.1,0,3.1]) blob(...vanAt(q,[d+(R()-.5)*.8,0]).slice(0,2),1.3+R()*1.1,G,.75); }                     // обочины и трава между колеями
+  for(let q=-420;q<560;q+=.30) for(const d of [-.81,.81]) blob(...vanAt(q,[d+(R()-.5)*.10,0]).slice(0,2),.40+R()*.16,D,.85);                                          // просёлок: две колеи
+  for(let i=0;i<60;i++){ const [x,z]=vanAt(6-R()*16,[(R()-.5)*5,0]); blob(x,z,.6+R()*1.2,D,.6); }                                                                     // натоптано, где ждут буханку
+  for(const [x,z,r] of MISSION.dents){ blob(x,z,r*1.25,D,1); blob(x,z,r*.9,D,.9); for(let i=0;i<16;i++){ const a=R()*6.28,d=r*(1+R()*1.3); blob(x+Math.cos(a)*d,z+Math.sin(a)*d,.25+R()*.7,D,.7); } }
+  for(const c of MISSION.dug) blob(c[0],c[1]+c[2]*.5,5.2,D,.95);
+  for(const q of MISSION.rects){ const x=(q[0]+q[2])/2, z=(q[1]+q[3])/2, w=(q[2]-q[0])/2, l=(q[3]-q[1])/2, r=Math.max(w,l); g.fillStyle='#00f'; g.fillRect(q[0]-.3,q[1]-.3,w*2+.6,l*2+.6); if(q[4]>1){ for(let u=0;u<=w;u+=.8) for(const e of [-1,1]) blob(x+u*e,z,l+1.25+R()*.5,D,.8); } else blob(x,z,r*2.4,D,.9); for(let i=0;i<(q[4]>1?10:22);i++){ const a=R()*6.28,d=r*(1.1+R()*1.8); blob(x+Math.cos(a)*d,z+Math.sin(a)*d,.3+R()*.7,D,.8); } }
   g.fillStyle='#00f'; g.fillRect(AREA[0],-4.4,600,8.8); for(const h of MISSION.huts) g.fillRect(h-3,Z-2.3,6,4.6); const w=MISSION.wounded; blob(w[0],w[2],2.4,D,1); blob(w[0],w[2],2.4,D,1);
-  const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=8; return t; }
+  g.fillStyle='#000'; for(const q of MISSION.rects) g.fillRect(q[0]-.12,q[1]-.12,q[2]-q[0]+.24,q[3]-q[1]+.24); const t=new THREE.CanvasTexture(c); t.flipY=false; t.anisotropy=8; return t; }
 // земля: четыре фотографии (трава, листва, стерня, грунт) смешаны по карте. Каждая берётся в двух масштабах, чтобы не было видно повтора
 function landMat(land){ const T={grs:pic('grass_c'),grN:pic('grass_n',false),stb:pic('stubble_c'),stN:pic('stubble_n',false),drt:pic('dirt_c'),drN:pic('dirt_n',false)};
   const m=new THREE.MeshStandardMaterial({roughness:.95,envMapIntensity:.6,normalMap:T.grN}); // normalMap нужен, чтобы движок посчитал касательные
@@ -1130,20 +1178,20 @@ transformed=vec3(o.x,texture2D(high,a).r-.02,o.y)+p*k;vColor.rgb*=${col}*(.80+.4
   const o=new THREE.Mesh(g,m); o.frustumCulled=false; o.receiveShadow=true; scene.add(o); blades.push({o,eyeP,n}); }
 // ---------- рельеф: сетка земли с ямами, дальние поля, перелески ----------
 // линии сетки: в поле боя через 1,25 м, дальше шаг растёт; края ям попадают ровно на линии
-const GRID=(()=>{ const line=(a,b,edges,fix)=>{ const E=[...new Set([...edges,...fix])].sort((p,q)=>p-q), L=[...E]; let k=0; for(let v=a;v<=b;v+=1.25){ while(k<E.length-1&&E[k+1]<=v) k++; if(Math.min(Math.abs(v-E[k]),Math.abs(v-(E[k+1]??1e9)))>.40) L.push(v); } for(let v=a,s=1.6;v>-1560;){ s=Math.min(42,s*1.13); v-=s; L.push(v); } for(let v=b,s=1.6;v<1560+(b>200?200:0);){ s=Math.min(42,s*1.13); v+=s; L.push(v); } return Float64Array.from(L.sort((p,q)=>p-q)); };
-  const X=line(-135,475,MISSION.rects.flatMap(q=>[q[0],q[2]]),[-135]), Z=line(-306,76,MISSION.rects.flatMap(q=>[q[1],q[3]]),[-4.6,0,4.6]), H=new Float32Array(X.length*Z.length); for(let j=0;j<Z.length;j++) for(let i=0;i<X.length;i++) H[j*X.length+i]=LAND.h(X[i],Z[j]);
+const GRID=(()=>{ const line=(a,b,edges,fix)=>{ const E=[...new Set([...edges,...fix].map(v=>Math.round(v*1e4)/1e4))].sort((p,q)=>p-q).filter((v,i,A)=>edges.some(e=>Math.abs(e-v)<1e-3)||!edges.some(e=>Math.abs(e-v)<.16)&&(i===0||v-A[i-1]>.10)), L=[...E]; let k=0; for(let v=a;v<=b;v+=1.25){ while(k<E.length-1&&E[k+1]<=v) k++; if(Math.min(Math.abs(v-E[k]),Math.abs(v-(E[k+1]??1e9)))>.40) L.push(v); } for(let v=a,s=1.6;v>-1560;){ s=Math.min(42,s*1.13); v-=s; L.push(v); } for(let v=b,s=1.6;v<1560+(b>200?200:0);){ s=Math.min(42,s*1.13); v+=s; L.push(v); } return Float64Array.from(L.sort((p,q)=>p-q)); };
+  const X=line(-135,475,MISSION.rects.flatMap(q=>[q[0],q[2]]),[-135,...MISSION.trench.flatMap(q=>[q[0]-.65,q[2]+.65])]), Z=line(-306,76,MISSION.rects.flatMap(q=>[q[1],q[3]]),[-4.6,0,4.6,...MISSION.trench.flatMap(q=>[q[1]-.65,q[3]+.65]),...[-1.3,-1.02,-.81,-.6,-.3,.3,.6,.81,1.02,1.3].map(d=>LANE.z+d)]), H=new Float32Array(X.length*Z.length); for(let j=0;j<Z.length;j++) for(let i=0;i<X.length;i++) H[j*X.length+i]=LAND.h(X[i],Z[j]);
   const at=(A,v)=>{ let a=0,b=A.length-1; while(b-a>1){ const m=a+b>>1; A[m]<=v?a=m:b=m; } return a; };
   return {X,Z,H, y:(x,z)=>{ const i=at(X,x), j=at(Z,z), n=X.length, u=clamp((x-X[i])/(X[i+1]-X[i]),0,1), v=clamp((z-Z[j])/(Z[j+1]-Z[j]),0,1), a=H[j*n+i], b=H[j*n+i+1], c=H[j*n+n+i], d=H[j*n+n+i+1]; return u+v<1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v); }}; })(); // высота ровно той земли, которая нарисована
-function terrain(topM,dirt){ const {X,Z,H}=GRID, n=X.length, m=Z.length, Q=MISSION.rects, inn=(i,j)=>{ if(X[i]<-135||X[i]>475||Z[j]<-306||Z[j]>76) return false; const x=(X[i]+X[i+1])/2,z=(Z[j]+Z[j+1])/2; return Q.some(q=>x>q[0]&&x<q[2]&&z>q[1]&&z<q[3]); };
+function terrain(topM,dirt){ const {X,Z,H}=GRID, n=X.length, m=Z.length, Q=MISSION.rects, inn=(i,j)=>{ if(X[i]<-135||X[i]>475||Z[j]<-306||Z[j]>76) return false; const x=(X[i]+X[i+1])/2,z=(Z[j]+Z[j+1])/2; return MISSION.pitAt(x,z); };
   const N=new Float32Array(n*m*3); for(let j=0;j<m;j++) for(let i=0;i<n;i++){ const a=Math.max(0,i-1),b=Math.min(n-1,i+1),c=Math.max(0,j-1),d=Math.min(m-1,j+1), sx=(H[j*n+a]-H[j*n+b])/(X[b]-X[a]), sz=(H[c*n+i]-H[d*n+i])/(Z[d]-Z[c]), l=Math.hypot(sx,1,sz); N.set([sx/l,1/l,sz/l],(j*n+i)*3); }
   const bump=new Float32Array(n*m); for(let j=0;j<m;j++) for(let i=0;i<n;i++){ if(X[i]<-250||X[i]>590||Z[j]<-420||Z[j]>190) continue; const x=X[i],z=Z[j]; bump[j*n+i]=clamp(H[j*n+i]-(GRID.y(x-3.2,z)+GRID.y(x+3.2,z)+GRID.y(x,z-3.2)+GRID.y(x,z+3.2))/4,-.5,.5); }
-  const D=MISSION.depth, low=[], wal=[], S=40, y=(i,j)=>H[j*n+i];
+  const low=[], wal=[], S=40, y=(i,j)=>H[j*n+i];
   for(let J=0;J<m-1;J+=S) for(let I=0;I<n-1;I+=S){ const i1=Math.min(n-1,I+S), j1=Math.min(m-1,J+S), w=i1-I+1, P=[],M=[],K=[],E=[]; for(let j=J;j<=j1;j++) for(let i=I;i<=i1;i++){ P.push(X[i],y(i,j),Z[j]); const k=(j*n+i)*3; M.push(N[k],N[k+1],N[k+2]); E.push(bump[j*n+i]); }
     for(let j=J;j<j1;j++) for(let i=I;i<i1;i++){ if(inn(i,j)) continue; const a=(j-J)*w+i-I; K.push(a,a+w,a+1,a+1,a+w,a+w+1); }
     const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(P,3)); g.setAttribute('normal',new THREE.Float32BufferAttribute(M,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(P.length/3*2),2)); g.setAttribute('knob',new THREE.Float32BufferAttribute(E,1)); g.setIndex(K); const o=new THREE.Mesh(g,topM); o.receiveShadow=true; scene.add(o); }
-  for(let j=0;j<m-1;j++) for(let i=0;i<n-1;i++){ if(!inn(i,j)) continue; const a=X[i],b=X[i+1],c=Z[j],d=Z[j+1],k=2, h=[y(i,j),y(i+1,j),y(i,j+1),y(i+1,j+1)]; low.push([[a,h[2]-D,d],[b,h[3]-D,d],[b,h[1]-D,c],[a,h[0]-D,c],[0,1,0],[a/k,-d/k,b/k,-d/k,b/k,-c/k,a/k,-c/k]]);
-    const w=(p,q,hp,hq,nn)=>{ const l=Math.hypot(q[0]-p[0],q[1]-p[1])/2; wal.push([[p[0],hp-D,p[1]],[q[0],hq-D,q[1]],[q[0],hq,q[1]],[p[0],hp,p[1]],nn,[0,0,l,0,l,.45,0,.45]]); };
-    if(!inn(i-1,j)) w([a,d],[a,c],h[2],h[0],[1,0,0]); if(!inn(i+1,j)) w([b,c],[b,d],h[1],h[3],[-1,0,0]); if(!inn(i,j-1)) w([a,c],[b,c],h[0],h[1],[0,0,1]); if(!inn(i,j+1)) w([b,d],[a,d],h[3],h[2],[0,0,-1]); }
+  for(let j=0;j<m-1;j++) for(let i=0;i<n-1;i++){ const D=inn(i,j); if(!D) continue; const a=X[i],b=X[i+1],c=Z[j],d=Z[j+1],k=2, h=[y(i,j),y(i+1,j),y(i,j+1),y(i+1,j+1)]; low.push([[a,h[2]-D,d],[b,h[3]-D,d],[b,h[1]-D,c],[a,h[0]-D,c],[0,1,0],[a/k,-d/k,b/k,-d/k,b/k,-c/k,a/k,-c/k]]);
+    const w=(p,q,hp,hq,nn,u)=>{ const n=inn(...u); if(n>=D) return; const l=Math.hypot(q[0]-p[0],q[1]-p[1])/2, o=(p[0]+p[1])/2; wal.push([[p[0],hp-D,p[1]],[q[0],hq-D,q[1]],[q[0],hq-n,q[1]],[p[0],hp-n,p[1]],nn,[o,0,o+l,0,o+l,(D-n)/2,o,(D-n)/2]]); };
+    w([a,d],[a,c],h[2],h[0],[1,0,0],[i-1,j]); w([b,c],[b,d],h[1],h[3],[-1,0,0],[i+1,j]); w([a,c],[b,c],h[0],h[1],[0,0,1],[i,j-1]); w([b,d],[a,d],h[3],h[2],[0,0,-1],[i,j+1]); }
   quads(dirt,low); quads(dirt,wal); }
 // высоты участка картинкой: по ней видеокарта ставит траву
 const HT=(()=>{ const w=500,h=310,a=new Uint16Array(w*h), half=THREE.DataUtils.toHalfFloat; for(let j=0;j<h;j++) for(let i=0;i<w;i++) a[j*w+i]=half(GRID.y(AREA[0]+(AREA[2]-AREA[0])*(i+.5)/w,AREA[1]+(AREA[3]-AREA[1])*(j+.5)/h)); const t=new THREE.DataTexture(a,w,h,THREE.RedFormat,THREE.HalfFloatType); t.minFilter=t.magFilter=THREE.LinearFilter; t.needsUpdate=true; return t; })();
@@ -1169,7 +1217,24 @@ function crops(){ const R=rng(411), o=new THREE.Object3D(), c=new THREE.Color();
 // посадки по межам дальних полей и рощи в низинах
 function belts(add){ const R=rng(77), ok=(x,z)=>(x<-165||x>505||z<-392||z>150)&&Math.hypot(x-170,z+100)<1250&&Math.abs(z)>24, one=(x,z,p)=>{ if(ok(x,z)&&R()>p) add(x,z,5+R()*7,R()); };
   for(let c=-7;c<=8;c++) for(let r=-10;r<=10;r++){ const u=c*FLDW, v=r*FLDL-fOff(c), k=((c*31+r*17)%7+7)%7; if(k<3){ const g=k===2?.45:.10; for(let q=0;q<FLDL;q+=6.5) one(...turn(u+(R()-.5)*7,v+q),g); } if(k===1||k===4||k===6){ for(let q=0;q<FLDW;q+=6.5) one(...turn(u+q,v+(R()-.5)*7),k===6?.5:.10); } }
+  for(const [a,b] of [[-1000,-216],[561,1300]]) for(let x=a;x<b;x+=5) for(const d of [-6,5]) if(R()>.22) add(x+R()*3,MS.lineZ+d+(R()-.5)*4,5+R()*6,R());   // наша посадка тянется до горизонта
   for(let i=0,n=0;i<900&&n<15;i++){ const x=-1000+R()*2300, z=-1100+R()*2000; if(!ok(x,z)||GRID.y(x,z)>GRID.y(x+70,z)-1.5&&GRID.y(x,z)>GRID.y(x,z+70)-1.5) continue; n++; const a=30+R()*50, b=16+R()*22, t=R()*3; for(let q=0;q<a*b/26;q++){ const s=R()*6.283,l=Math.sqrt(R()), p=Math.cos(s)*l*a, w=Math.sin(s)*l*b; one(x+p*Math.cos(t)-w*Math.sin(t),z+p*Math.sin(t)+w*Math.cos(t),0); } } }
+// ---------- разбитая посадка: блиндажи, перекрытия, мешки, жерди в стенках, сбитые ветки ----------
+function dugIn(bark){ const o=new THREE.Object3D(), R=rng(515), M=MISSION, one=(k,x,z,ry,dy=0)=>kit(new THREE.Group(),k,m=>{ const q=new THREE.Mesh(m.geometry,m.material); q.position.set(x,LAND.h(x,z)+dy,z); q.rotation.y=ry; q.castShadow=q.receiveShadow=true; wild.add(q); });
+  for(const [x,z,d] of M.dug) one('dug',x,z,d>0?Math.PI:0); for(const [x,z] of M.lids) one('lid',x,z,0);
+  const inst=(k,L,cs=true)=>{ if(L.length) kit(new THREE.Group(),k,m=>{ const im=new THREE.InstancedMesh(m.geometry,m.material,L.length); L.forEach((q,i)=>im.setMatrixAt(i,q)); im.castShadow=cs; im.receiveShadow=true; im.computeBoundingSphere(); wild.add(im); }); };
+  const lay=(x,z,ry,k=1,dy=0)=>{ const n=LAND.n(x,z); o.position.set(x,GRID.y(x,z)+dy,z); o.quaternion.setFromUnitVectors(UPV,V3(...n)).multiply(new THREE.Quaternion().setFromAxisAngle(UPV,ry)); o.scale.setScalar(k); o.updateMatrix(); return o.matrix.clone(); };
+  const busy=(x,z,r)=>M.pitAt(x,z)>0||M.dug.some(c=>Math.hypot(x-c[0],z-c[1])<4.2+r)||M.lids.some(c=>Math.hypot(x-c[0],z-c[1])<1.6+r)||M.huts.some(h=>Math.abs(x-h)<3.4+r&&Math.abs(z-MS.lineZ)<2.8+r)||LANE.off(x,z)<1.8+r;
+  const bays=M.trench.filter(q=>q[2]-q[0]>5), bags=[], box=[], pole=[], stake=[]; for(const q of bays){ const z=(q[1]+q[3])/2, x=(q[0]+q[2])/2, out=Math.sign(z-MS.lineZ), D=q[4];
+    for(const e of [-1,1]) if(R()<(e===out?.75:.25)){ const X=x+(R()-.5)*1.6, Z=z+e*(.62+.55); if(!busy(X,Z,.2)) bags.push(lay(X,Z,(R()-.5)*.2+(e>0?0:Math.PI),1,-.03)); }
+    // стенки держат жерди и колья
+    for(const e of [-1,1]) if(R()<.6&&!M.lids.some(c=>Math.abs(c[0]-x)<1&&Math.abs(c[1]-z)<1)&&!M.dug.some(c=>Math.abs(c[0]-x)<1&&Math.sign(c[1]-z)===e&&Math.abs(c[1]-z)<3)){ const X=x+(R()-.5)*.8, zz=z+e*.585, y=LAND.h(X,z); for(let i=0;i<7;i++){ o.position.set(X+(R()-.5)*.25,y-D+.12+i*.165,zz-e*(.02+R()*.03)); o.rotation.set(0,(R()-.5)*.03,Math.PI/2+(R()-.5)*.04); o.scale.set(1,2.9+R()*.8,1); o.updateMatrix(); pole.push(o.matrix.clone()); } for(const s of [-1.2,0,1.2]){ o.position.set(X+s,y-D/2+.10,zz-e*.10); o.rotation.set(e*.05,R()*3,0); o.scale.set(1.15,D+.35,1.15); o.updateMatrix(); pole.push(o.matrix.clone()); } }
+    if(R()<.22){ const X=x+(R()-.5)*3, Z=z-out*2.1; if(!busy(X,Z,.9)) box.push(lay(X,Z,R()*6.28)); } }
+  inst('bags',bags); inst('crate',box);
+  { const pm=bark.clone(); pm.vertexColors=false; pm.color.setScalar(.9); const g=new THREE.CylinderGeometry(.045,.052,1,7,1), im=new THREE.InstancedMesh(g,pm,pole.length); pole.forEach((q,i)=>im.setMatrixAt(i,q)); const c=new THREE.Color(); pole.forEach((q,i)=>im.setColorAt(i,c.setScalar(.8+R()*.5))); im.receiveShadow=true; im.computeBoundingSphere(); wild.add(im); }
+  // сбитые ветки и верхушки
+  const F=[[],[],[]]; for(let i=0;i<620&&F[0].length+F[1].length+F[2].length<230;i++){ const x=-122+R()*560, z=MS.lineZ+(R()-.5)*24, k=R(), n=k<.45?0:k<.82?1:2; if(busy(x,z,n===2?1.6:.9)) continue; F[n].push(lay(x,z,R()*6.28,.75+R()*.5)); }
+  F.forEach((L,n)=>{ const B=new Map(); for(const m of L){ const k=Math.floor(m.elements[12]/80); (B.get(k)||B.set(k,[]).get(k)).push(m); } for(const q of B.values()){ const im=new THREE.InstancedMesh(TREE['fallen'+n],bark,q.length), c=new THREE.Color(); q.forEach((m,i)=>{ im.setMatrixAt(i,m); im.setColorAt(i,c.setScalar(R()<.2?.4:.8+R()*.5)); }); im.castShadow=n===2; im.receiveShadow=true; im.computeBoundingSphere(); wild.add(im); } }); }
 // деревья кучками по 48 м, чтобы не рисовать то, что за спиной
 const BARK=()=>[['bark',.9],['bark',.8],['birch',1]].map(([n,k])=>new THREE.MeshStandardMaterial({map:pic(n+'_c'),normalMap:pic(n+'_n',false),normalScale:new THREE.Vector2(1.3,1.3),roughness:.95,color:new THREE.Color(k,k,k)}));
 // породы из assets/trees.glb: [доля, имя, клетка коры]. Клетки игры прежние: ствол, нижняя и верхняя крона, картинка лишь растёт выше
@@ -1178,18 +1243,20 @@ function trees(go){ if(TREE.oak1_low) return go(); wait.push(['trees',go]); if(T
 function grove(){ const G=new Map(), o=new THREE.Object3D(), one=new THREE.Color(1,1,1), rest=[], R=rng(31);
   const put=(b,kind,col,ry,sc,y)=>{ const x=(b.min[0]+b.max[0])/2, z=(b.min[2]+b.max[2])/2, id=`${Math.floor(x/48)}|${z>0?1:0}|${kind}`; o.position.set(x,y??(b.min[1]+b.max[1])/2,z); o.rotation.set(0,ry,0); o.scale.set(...sc); o.updateMatrix(); (G.get(id)||G.set(id,[]).get(id)).push([o.matrix.clone(),col.clone()]); };
   let kind='oak1', tint=one, last=1;
-  for(const b of MISSION.boxes){ if(b.btr) continue; const d=[0,1,2].map(i=>b.max[i]-b.min[i]), old=b.col===0x6a4c2e, q=(R()*4|0)*Math.PI/2, v=.82+R()*.36, t=new THREE.Color(v*(.90+R()*.24),v,v*(.84+R()*.18));
-    if(b.leaf&&b.min[1]-b.g<.01) put(b,'bush'+(R()*3.2|0),t.multiplyScalar(.92),q,[d[0]/1.9,d[1]/1.1,d[2]/1.9]);
+  for(const b of [...MISSION.boxes,...MISSION.outer]){ if(b.btr||b.dug||b.lid||b.slit) continue; const d=[0,1,2].map(i=>b.max[i]-b.min[i]), old=b.col===0x6a4c2e, q=(R()*4|0)*Math.PI/2, v=.82+R()*.36, t=new THREE.Color(v*(.90+R()*.24),v,v*(.84+R()*.18));
+    if(b.tree){ const k=b.tree, n=k===5?'pole'+(R()*2|0):k<3?'bare'+(k===1?R()*3|0:R()*4|0):k===3?'broken'+(R()*3|0):'stump'+(R()*2|0), f=R()<(k===1?0:.24)?.34:v; put(b,n+'_wood',new THREE.Color(f,f*.98,f*.95),R()*6.28,k===5?[d[0]/.12,d[1],d[2]/.12]:[d[0]/.42,d[1]*(k<3?.92+R()*.2:1),d[2]/.42],b.min[1]); }
+    else if(b.part) put(b,['snag','oak2','snag'][R()*3|0]+'_top',t.multiply(new THREE.Color(1.12,.95,.72)),q,[d[0]/2.5,d[1]/2.2,d[2]/2.5]);
+    else if(b.leaf&&b.min[1]-b.g<.01) put(b,'bush'+(R()*3.2|0),t.multiplyScalar(.92),q,[d[0]/1.9,d[1]/1.1,d[2]/1.9]);
     else if(b.leaf){ const up=last===1; put(b,kind+(up?'_top':'_low'),tint,q,up?[d[0]/2.5,d[1]/2.2,d[2]/2.5]:[d[0]/4,d[1]/2.5,d[2]/4]); last=up?0:1; }
-    else if(old&&d[1]>2&&d[1]<4.2){ const k=R(); kind=WOODS.find(w=>k<=w[0])[1]; tint=t; if(kind==='ash') t.multiply(new THREE.Color(1.12,.90,.80)); if(kind==='pine') t.multiply(new THREE.Color(1.9,1.10,1.05)); last=0; put(b,kind+'_wood',new THREE.Color(v,v,v),R()*6.28,[d[0]/.42,d[1],d[2]/.42],b.min[1]); }
+    else if(old&&d[1]>2&&d[1]<4.2){ const k=R(); kind=WOODS.find(w=>k<=w[0])[1]; tint=t; if(R()<.20) t.multiply(new THREE.Color(1.55,1.0,.55)); if(kind==='ash') t.multiply(new THREE.Color(1.12,.90,.80)); if(kind==='pine') t.multiply(new THREE.Color(1.9,1.10,1.05)); last=0; put(b,kind+'_wood',new THREE.Color(v,v,v),R()*6.28,[d[0]/.42,d[1],d[2]/.42],b.min[1]); }
     else if(old&&Math.abs(d[1]-.75)<.01) put(b,'wlog',one,d[0]>d[2]?0:Math.PI/2,[Math.max(d[0],d[2]),1,1]);
     else rest.push(b); }
-  trees(()=>{ const mats=BARK(), lm=leafMat(), pm=leafMat('pine'), c=new THREE.Vector3(); { const g=new THREE.CylinderGeometry(.36,.375,1,18,6).rotateZ(Math.PI/2); const p=g.attributes.position; for(let i=0;i<p.count;i++){ const f=1+.05*Math.sin(p.getX(i)*9+p.getY(i)*8); p.setY(i,p.getY(i)*f); p.setZ(i,p.getZ(i)*f); } g.computeVertexNormals(); TREE.wlog=g; }
+  trees(()=>{ const mats=BARK(), deadM=mats[0].clone(), lm=leafMat(), pm=leafMat('pine'), c=new THREE.Vector3(); { const g=new THREE.CylinderGeometry(.36,.375,1,18,6).rotateZ(Math.PI/2); const p=g.attributes.position; for(let i=0;i<p.count;i++){ const f=1+.05*Math.sin(p.getX(i)*9+p.getY(i)*8); p.setY(i,p.getY(i)*f); p.setZ(i,p.getZ(i)*f); } g.computeVertexNormals(); TREE.wlog=g; }
     for(const [id,L] of G){ const k=id.split('|')[2], src=TREE[k], g=new THREE.BufferGeometry(), sp=k.split('_')[0], w=k==='wlog'||k.endsWith('_wood'); g.index=src.index; for(const a in src.attributes) g.setAttribute(a,src.attributes[a]);
-      const im=new THREE.InstancedMesh(g,w?mats[k==='wlog'?0:WOODS.find(q=>q[1]===sp)[2]]:sp==='pine'?pm:lm,L.length), box=new THREE.Box3(); L.forEach(([m,col],i)=>{ im.setMatrixAt(i,m); im.setColorAt(i,col); box.expandByPoint(c.setFromMatrixPosition(m)); });
+      const im=new THREE.InstancedMesh(g,w?/^(bare|broken|stump|pole)/.test(k)?deadM:mats[k==='wlog'?0:WOODS.find(q=>q[1]===sp)[2]]:sp==='pine'?pm:lm,L.length), box=new THREE.Box3(); L.forEach(([m,col],i)=>{ im.setMatrixAt(i,m); im.setColorAt(i,col); box.expandByPoint(c.setFromMatrixPosition(m)); });
       im.boundingSphere=box.expandByScalar(9).getBoundingSphere(new THREE.Sphere()); im.castShadow=im.receiveShadow=true; wild.add(im); }
     // дальние посадки на горизонте: деревья разного роста
-    const F=[[],[],[],[]]; belts((x,z,h,k)=>F[k<.42?0:k<.62?1:k<.74?2:3].push([x,z,(k>=.62&&k<.74?1.45:1)*h,.6+k*.45]));
+    const F=[[],[],[],[]]; deadM.vertexColors=true; deadM.color.setScalar(3.1); dugIn(deadM); belts((x,z,h,k)=>F[k<.42?0:k<.62?1:k<.74?2:3].push([x,z,(k>=.62&&k<.74?1.45:1)*h,.6+k*.45]));
     F.forEach((L,n)=>{ const im=new THREE.InstancedMesh(TREE['far'+n],lm,L.length); L.forEach(([x,z,h,k],i)=>{ o.position.set(x,GRID.y(x,z)-.05*h,z); o.rotation.set(0,i*1.7,0); o.scale.set(h*1.05,h,h*1.05); o.updateMatrix(); im.setMatrixAt(i,o.matrix); im.setColorAt(i,tint.setRGB(.72*k+.14,.74*k+.14,.58*k+.14)); }); im.frustumCulled=false; wild.add(im); }); });
   return rest; }
 // слабый компьютер: если кадры идут медленно, сами убавляем чёткость, траву и дальность теней
@@ -1209,7 +1276,7 @@ float du=smoothstep(2.5,3.7,y+n*.8);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.
   meadow(pebble(3),900,38,.085,'b',land,'vec3(.36,.30,.23)'); meadow(pebble(8),420,60,.17,'b',land,'vec3(.30,.24,.17)'); rims(dirt);
   windrows(); meadow(cards(2,.7,.42),15000,34,.25,'g',land,'vec3(2.5,2.45,2.3)',[4,5,5]); meadow(crown(500,[1.6,.9,1.6],5,1,0).translate(0,.45,0),260,44,.30,'r',land,'vec3(.9)');
   askProps(); furnish(grove());
-  btr=apc(); van=vehicle('van'); scene.add(btr,van);
+  btr=apc(); van=vehicle('van'); vanWheels(van); scene.add(btr,van);
   hero=lying(); scene.add(hero);
   for(let i=0;i<14;i++){ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:0x2fd04a,transparent:true,depthWrite:false})); s.visible=false; FLARE.push({s,k:i/14}); scene.add(s); }
   { guide=new THREE.Group(); const m=new THREE.MeshBasicMaterial({color:0xffc21a,fog:false,depthTest:false,transparent:true,opacity:.92}), a=new THREE.Mesh(new THREE.ConeGeometry(.75,1.1,4),m), b=new THREE.Mesh(new THREE.BoxGeometry(.42,1.2,.42),m); a.rotation.x=Math.PI; b.position.y=1.1; guide.add(a,b); guide.visible=false; for(const o of guide.children) o.renderOrder=9; scene.add(guide); }
@@ -1217,12 +1284,49 @@ float du=smoothstep(2.5,3.7,y+n*.8);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.
   moveTo(wild,before); }
 const boxes_m=MISSION.boxes;
 function useMap(id){ if(MAP.id===id||id!=='mission'&&!MAP.open) return; for(const c of scars) scene.remove(c); scars.length=0; const m=id==='mission'; if(m&&!btr) buildWild(); setMap(id); boxes=m?boxes_m:yardBoxes; yard.visible=!m; wild.visible=m; }
+// ---------- ходовая: колёса стоят на той земле, которая нарисована, и крутятся ровно на пройденный путь ----------
+// высота земли под колесом: круг опускается, пока не коснётся бугра
+const contact=(x,z,dx,dz,R)=>{ let y=-1e9; for(let i=-3;i<=3;i++){ const q=i*.28*R; y=Math.max(y,GRID.y(x+dx*q,z+dz*q)+Math.sqrt(R*R-q*q)); } return y-R; };
+// плоскость через опоры [вперёд, вбок, высота]: на ней лежит корпус
+const seatOn=L=>{ const n=L.length; let u=0,v=0,h=0; for(const p of L){ u+=p[0]/n; v+=p[1]/n; h+=p[2]/n; } let a=0,b=0,c=0,d=0; for(const p of L){ const U=p[0]-u,V=p[1]-v; a+=U*p[2]; b+=U*U; c+=V*p[2]; d+=V*V; } const f=a/b, r=c/d; return {y:h-f*u-r*v,f,r}; };
+const blend=(A)=>A.reduce((o,p)=>({y:o.y+p.y/A.length,f:o.f+p.f/A.length,r:o.r+p.r/A.length}),{y:0,f:0,r:0});
+const DUST=[]; // пыль из-под колёс: где клуб появился, там и остаётся
+function dustPool(n){ const L=[]; for(let i=0;i<n;i++){ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:0xc2a880,transparent:true,depthWrite:false})); s.visible=false; scene.add(s); L.push(s); } DUST.push(L); return L; }
+function dust(L,at,s,v,late,k){ const step=.8, i0=Math.floor(s/step); L.forEach((q,i)=>{ const n=i0-i, p=n*step, age=(s-p)/Math.max(v,3)+late, h=Math.abs(Math.sin(n*127.1)*43758.5)%1, f=age/(1.9+h*1.7); q.visible=k>0&&f<1&&s-p>.2; if(!q.visible) return; const [x,z]=at(p,(n%2?1:-1)*(.8+h*.2)); const k1=.9+f*(3.0+h*1.8); q.position.set(x+f*1.6,GRID.y(x,z)+k1*.40+f*.5,z+(h-.5)*f*1.5); q.scale.setScalar(k1); q.material.opacity=k*(1-f)**1.4*Math.min(1,f*7)*(.7+h*.5); }); }
+// ---- буханка ----
+const VW=[[1.32,.8125],[1.32,-.8125],[-1.02,.8125],[-1.02,-.8125]], VR=.385; // вперёд, вбок
+function vanWheels(g){ g.wheels=VW.map(([f,x])=>{ const a=new THREE.Group(), b=new THREE.Group(), c=new THREE.Group(); a.position.set(x,VR,f); b.rotation.y=x<0?Math.PI:0; a.add(b); b.add(c); kit(c,'van_wheel',m=>{ m.material=g.skin??=m.material.clone(); m.material.envMapIntensity=.9; }); g.add(a); return {a,c,l:x<0?-1:1,f}; }); g.rotation.order='YXZ'; g.dust=dustPool(26); }
+function vanPose(M,t){ const s=M.z, on=M.stage>=4&&s>-420; van.visible=on; if(!on){ for(const q of van.dust) q.visible=false; return; }
+  const hold=M.stall>0, v=hold?0:M.stage===4?LANE.speed(M.eta):M.stage===6?Math.min(9,2.6*M.t):0, base=q=>{ const p=LANE.at(q); return {p,h:VW.map(([f,x])=>[f,x,contact(p[0]+x*p[3]+f*p[2],p[1]-x*p[2]+f*p[3],p[2],p[3],VR)])}; };
+  const now=base(s), P=blend([-1.3,-1,-.75,-.5,-.25,0,.25,.5,.75,1,1.3].map(q=>seatOn(base(s+q).h))), [x,z,dx,dz]=now.p, k=Math.min(1,v/8), A=LANE.at(s-1.2), B2=LANE.at(s+1.2), turn=wrap(Math.atan2(B2[2],B2[3])-Math.atan2(A[2],A[3]))/2.4;
+  // корпус на рессорах: качается с опозданием, клюёт носом при торможении, приседает на разгоне
+  const stop=M.stage===4&&M.eta<3?.022*(1-M.eta/3)**.5:M.stage===5&&M.t<2?.022*Math.exp(-M.t*2.6)*Math.cos(M.t*7):M.stage===6?-.020*Math.exp(-M.t*.6):0;
+  const dy=k*(.016*Math.sin(s*.9)+.003*Math.sin(s*2.3+1))+(hold?0:Math.sin(t*.09)*.0015), df=-stop-k*(.009*Math.sin(s*.8+.7)+.002*Math.sin(s*2.1)), dr=k*(.015*Math.sin(s*.63+2)+.003*Math.sin(s*1.9))-turn*v*v*.012+(hold?.07:0);
+  const Y=P.y+dy, F=P.f+df, Rr=P.r+dr; van.position.set(x,Y,z); van.rotation.set(-Math.atan(F),Math.atan2(dx,dz),Math.atan(Rr));
+  van.wheels.forEach((w,i)=>{ const [f,o,h]=now.h[i]; w.a.position.y=VR-.012+clamp(h-(Y+F*f+Rr*o),-.17,.15)-(hold&&o<0?.045:0); w.a.rotation.set(0,f>0?clamp(turn*2.34,-.55,.55):0,-Math.atan(Rr)*.6); w.c.rotation.x=w.l*s/VR; });
+  van.updateMatrixWorld(true); dust(van.dust,(q,o)=>{ const c=vanAt(q,[o,-1.2]); return c; },s,v,M.stage===5?M.t:0,M.stage===6||M.stage===5&&M.t<4?.55:.60*Math.min(1,v/3)); }
+const inVan=(e,h)=>seatEye.set(e[0],e[1]+h,e[2]).applyMatrix4(van.matrixWorld);
+// ---- БМП: 12 катков на торсионах, гусеницы из 192 звеньев ----
+const BW=[2.02,1.22,.42,-.38,-1.18,-1.96], LINKS=96;
+function apcRun(g,q,skin){ const add=(k,x,y,z)=>{ const a=new THREE.Group(), b=new THREE.Group(), c=new THREE.Group(); a.position.set(x,y,z); b.rotation.y=x<0?Math.PI:0; a.add(b); b.add(c); kit(c,k,skin); q.add(a); return {a,c,l:x<0?-1:1}; }; g.run={w:[],s:[],i:[],key:null};
+  for(const x of [1.17,-1.17]){ for(const u of BW) g.run.w.push(Object.assign(add('bmpw',x,.36,-u),{u,x})); g.run.s.push(add('bmps',x,.72,-2.72)); g.run.i.push(add('bmpi',x,.66,2.72)); }
+  kit(new THREE.Group(),'bmpl',m=>{ skin(m); const im=g.run.links=new THREE.InstancedMesh(m.geometry,m.material,LINKS*2); im.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.5,0),4); im.receiveShadow=true; g.run.key=null; q.add(im); }); g.dust=dustPool(26); }
+const trackM=new THREE.Matrix4();
+// линия гусеницы сбоку: звезда спереди, катки снизу, ленивец сзади, провисшая верхняя ветвь
+function trackLine(ys){ const P=[], arc=(cz,cy,r,a,b,n)=>{ for(let i=0;i<=n;i++){ const q=a+(b-a)*i/n; P.push([cz+r*Math.cos(q),cy+r*Math.sin(q)]); } }; arc(-2.72,.72,.345,Math.PI/2,Math.PI*1.30,12); BW.forEach((u,i)=>P.push([-u-.09,ys[i]-.315],[-u+.09,ys[i]-.315])); arc(2.72,.66,.315,-Math.PI*.27,Math.PI/2,12); for(let i=1;i<18;i++){ const f=i/18, z=2.72-5.44*f; P.push([z,.975+.09*f-.035*Math.abs(Math.sin(f*Math.PI*3))]); } return P; }
+function tracks(g,s,ys){ const im=g.run.links; if(!im) return; const key=s.toFixed(3)+ys.map(y=>y.toFixed(3)).join(); if(key===g.run.key) return; g.run.key=key;
+  for(let e=0;e<2;e++){ const P=trackLine(ys.slice(e*6,e*6+6)), n=P.length, D=[0]; for(let i=0;i<n;i++){ const a=P[i],b=P[(i+1)%n]; D.push(D[i]+Math.hypot(b[0]-a[0],b[1]-a[1])); } const L=D[n], p=L/LINKS, off=((s%p)+p)%p; let i=0; for(let j=0;j<LINKS;j++){ const d=(off+j*p)%L; if(j===0) i=0; while(D[i+1]<d) i++; const a=P[i],b=P[(i+1)%n],l=Math.max(1e-6,D[i+1]-D[i]),f=(d-D[i])/l, r=Math.atan2(-(b[1]-a[1])/l,(b[0]-a[0])/l); trackM.makeRotationX(r).setPosition(e?-1.17:1.17,a[1]+(b[1]-a[1])*f,a[0]+(b[0]-a[0])*f); im.setMatrixAt(e*LINKS+j,trackM); } } im.instanceMatrix.needsUpdate=true; }
+function apcRide(x,t,v){ const R=btr.run, base=q=>R.w.map(w=>[w.u,w.x,contact(q+w.u,w.x,1,0,.36)]), now=base(x), P=blend([x-.7,x,x+.7].map(q=>seatOn(base(q)))), k=Math.min(1,v/6), b=Math.max(0,Math.sin(x*.31)*Math.sin(x*.13+1))**3;
+  const Y=P.y+k*(Math.sin(x*4.6)*.0015+Math.sin(x*1.1)*.010+b*.05), F=P.f+k*(Math.sin(x*1.0)*.009-b*.014), Rr=P.r+k*(Math.sin(x*1.5)*.006+Math.sin(x*.57)*.011); btr.position.set(x,Y,0); btr.rotation.set(-Math.atan(Rr),0,Math.atan(F));
+  const ys=now.map(([u,o,h])=>.36+clamp(h-(Y+F*u+Rr*o),-.08,.13)); spinApc(x,ys); }
+function spinApc(s,ys){ const R=btr.run; R.w.forEach((w,i)=>{ w.a.position.y=ys[i]; w.c.rotation.x=-w.l*s/.36; }); for(const w of R.s) w.c.rotation.x=-w.l*s/.345; for(const w of R.i) w.c.rotation.x=-w.l*s/.315; tracks(btr,s,ys); }
 // ---------- БМП: корпус, салон, двери на петлях, лампа ----------
 function apc(){ const g=new THREE.Group(), q=new THREE.Group(); q.rotation.y=-Math.PI/2; g.add(q); g.soot={value:0}; g.wreck=null; g.doors=[]; let own=null;
   const skin=m=>{ if(!own){ own=m.material.clone(); own.envMapIntensity=.9; own.soot=g.soot; own.onBeforeCompile=z=>{ z.uniforms.soot=g.soot; z.vertexShader=z.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vG;').replace('#include <begin_vertex>','#include <begin_vertex>\nvG=position;'); z.fragmentShader=z.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vG;uniform float soot;float sootK=0.;float s3(vec3 p){p+=.35*sin(p.yzx*3.7+1.)+.15*sin(p.zxy*9.1);return sin(p.x*3.1+p.y*2.3)*sin(p.z*2.7+p.x*1.9)*.5+sin(p.x*7.3-p.z*6.1)*sin(p.y*8.7+p.z*3.3)*.3+sin(p.y*17.+p.x*13.)*sin(p.z*15.)*.2;}').replace('#include <map_fragment>','#include <map_fragment>\n{float d=length((vG-vec3(1.0,1.9,-1.1))*vec3(.8,.8,.55))+s3(vG)*.45;float k=sootK=soot*(1.-smoothstep(.5,2.1,d));diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.35*soot),vec3(.012,.011,.010),k*.94);}').replace('#include <opaque_fragment>','outgoingLight*=1.-.80*sootK;\n#include <opaque_fragment>'); }; } m.material=own; };
   kit(q,'bmp',skin); kit(q,'bmpin',skin);
   for(const [n,x] of [['bmpdl',-.945],['bmpdr',.945]]){ const h=new THREE.Group(), i=new THREE.Group(); h.position.set(x,0,3.30); i.position.set(-x,0,-3.30); h.add(i); q.add(h); g.doors.push(h); kit(i,n,skin); }
   { const m=new THREE.MeshStandardMaterial({color:0x121211,roughness:.9}); for(const [x,y,w,h] of [[0,1.925,1.96,.09],[0,.49,1.96,.06],[-.925,1.2,.08,1.5],[.925,1.2,.08,1.5]]){ const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,.07),m); b.position.set(x,y,3.195); b.castShadow=true; q.add(b); } } // резиновый уплотнитель вокруг дверей
+  apcRun(g,q,skin);
   g.lamp=new THREE.MeshStandardMaterial({color:0x400402,emissive:0xff1a08,emissiveIntensity:5,roughness:.4}); kit(q,'bmplamp',m=>{ m.material=g.lamp; m.castShadow=false; }); return g; }
 // ---------- начало миссии: дорога в салоне, подрыв, переворот ----------
 const HEMI=scene.children.find(o=>o.isHemisphereLight), SAT=MS.roll+MS.air, ease=x=>x*x*(3-2*x), up01=(a,b,x)=>ease(clamp((x-a)/(b-a),0,1));
@@ -1230,7 +1334,8 @@ const HEMI=scene.children.find(o=>o.isHemisphereLight), SAT=MS.roll+MS.air, ease
 function indoors(k){ sun.intensity=5.2*(1-k); HEMI.intensity=1.15*(1-k)+.05*k; if(scene.environment) scene.environmentIntensity=.75*(1-k)+.03*k; }
 // где машина через T секунд после попадания: подпрыгнула, накренилась, легла на бок
 function apcPose(M,t){ const w=M.stage>0, T=M.stage===0?-1:M.stage===1?M.t:99, x=M.x, sl=Math.atan2(LAND.h(x+2,0)-LAND.h(x-2,0),4), y=LAND.h(x,0);
-  if(!w){ const d=Math.abs(x)*.9, b=Math.max(0,Math.sin(x*.31)*Math.sin(x*.13+1))**3; btr.position.set(x,y+Math.sin(d*5.1)*.006+Math.sin(d*2.3)*.008+b*.05,0); btr.rotation.set(Math.sin(d*1.7)*.006+Math.sin(d*.63)*.010,0,sl+Math.sin(d*1.1)*.007-b*.012); btr.soot.value=0; btr.doors.forEach(q=>q.rotation.y=0); return; }
+  if(!w){ apcRide(x,t,MS.speed); dust(btr.dust,(q,o)=>[q-2.6,o*1.4],x,MS.speed,0,.42); btr.soot.value=0; btr.doors.forEach(q=>q.rotation.y=0); return; }
+  dust(btr.dust,(q,o)=>[q-2.6,o*1.4],x,MS.speed,Math.max(0,T),T<4?.42:0); spinApc(x,btr.run.w.map(()=>.36-.07*clamp(T*3,0,1)));
   const f=clamp((T-.60)/1.25,0,1), hit=T>1.85?Math.exp(-(T-1.85)*5)*Math.sin((T-1.85)*15)*.07:0, a=1.68*f**2.1-Math.abs(hit), s=Math.exp(-T*2.1), j=(n)=>(Math.sin(t*.061+n*2.1)+Math.sin(t*.097+n*5.3)+Math.sin(t*.151+n))*.5*s, h=T<.6?Math.sin(clamp(T/.6,0,1)*Math.PI)*.34:0, k=ease(f);
   btr.position.set(x+j(1)*.10,y+1.38*Math.sin(a)+h+Math.abs(j(2))*.10-.05*k,-1.38+1.38*Math.cos(a)+.9*k+j(3)*.10); btr.rotation.set(-a+j(4)*.10,.10*k+j(5)*.06,(T<.6?Math.sin(clamp(T/.6,0,1)*Math.PI)*-.13:0)+sl+j(6)*.09);
   btr.soot.value=1; const o=T<.35?0:1-Math.exp(-(T-.35)*6)*Math.cos((T-.35)*9); btr.doors[0].rotation.y=-1.42*o; btr.doors[1].rotation.y=2.25*o; }
@@ -1268,9 +1373,9 @@ function showWay(p,name){ const inf=play==='inf', s=B?.snapshot()?.sol[me], on=!
   if(guide){ guide.visible=on; if(on){ const L=Math.hypot(p[0]-eye.position.x,p[2]-eye.position.z), k=clamp(L/30,.35,6.5); guide.scale.setScalar(k); guide.position.set(p[0],gy(p[0],p[2])+(L>25?7:2.6)+k*(1+.35*Math.sin(clock.value*3.2)),p[2]); guide.rotation.y=clock.value*1.4; } } }
 function flare(M,t){ const on=M.stage===1; for(const q of FLARE){ const f=(t*.00011+q.k)%1; q.s.visible=on; if(on){ q.s.position.set(ENTRY[0]+f*f*16,gy(...ENTRY)+1+f*34,ENTRY[1]+f*4); q.s.scale.setScalar(3.5+f*15); q.s.material.opacity=(1-f)*Math.min(1,f*8)*.95; } } }
 function drawMission(M,t){ flare(M,t); const wreck=M.stage>0; apcPose(M,t); btr.updateMatrixWorld(true); btr.wreck=wreck;
-  van.visible=M.stage>=4&&M.z>-640; { const x=MISSION.evac[0], a=gy(x,M.z-1.2), b=gy(x,M.z+1.2); van.position.set(x,(a+b)/2+(M.stall>0?0:Math.sin(t*.05)*.012),M.z); van.rotation.x=Math.atan2(a-b,2.4); } van.rotation.z=M.stall>0?.09:0;
+  vanPose(M,t);
   const c=M.by>=0?B.snapshot().sol[M.by]:null; hero.visible=!M.in&&!(play==='inf'&&M.by===me); if(c){ hero.position.set(c.p[0]+Math.cos(c.yaw)*-.1,c.p[1]+1.42,c.p[2]); hero.rotation.set(0,c.yaw+Math.PI/2,0); } else { hero.position.set(M.w[0],groundAt(M.w[0],M.w[2]),M.w[2]); hero.rotation.set(0,1.3,0); }
-  for(const q of smokes){ const f=(t*.00016+q.k)%1; q.s.visible=q.fire?(M.stage>1||wreck&&M.t>1.2):M.stage>=4&&M.stage<6; q.f=f; q.s.position.set(q.fire?-1+f*f*7:MISSION.evac[0]-7+f*f*5,(q.fire?gy(0,0)+1.9:gy(MISSION.evac[0]-7,MS.lineZ+9)+.2)+f*(q.fire?13:9),q.fire?-1.6+f*2:MS.lineZ+9+f*3); q.s.scale.setScalar((q.fire?1.4:.7)+f*(q.fire?6:4)); q.s.material.opacity=(1-f)*Math.min(1,f*8)*.75; } }
+  for(const q of smokes){ const f=(t*.00016+q.k)%1; q.s.visible=q.fire?(M.stage>1||wreck&&M.t>1.2):M.stage>=4&&M.stage<6; q.f=f; q.s.position.set(q.fire?-1+f*f*7:MISSION.evac[0]-3+f*f*5,(q.fire?gy(0,0)+1.9:gy(MISSION.evac[0]-3,LANE.z-4)+.2)+f*(q.fire?13:9),q.fire?-1.6+f*2:LANE.z-4+f*3); q.s.scale.setScalar((q.fire?1.4:.7)+f*(q.fire?6:4)); q.s.material.opacity=(1-f)*Math.min(1,f*8)*.75; } }
 const warm=()=>{ if(!wild.visible) return []; const L=[]; btr.traverse(m=>m.isMesh&&L.push([m,btr.wreck?.75:.4])); if(van.visible) van.traverse(m=>m.isMesh&&L.push([m,.4])); hero.traverse(m=>m.isMesh&&L.push([m,.85])); for(const q of smokes) if(q.fire) L.push([q.s,null,.6*(1-q.f)]); return L; };
 
 // ---------- модель дрона ----------
@@ -1545,17 +1650,30 @@ $('goTrain').addEventListener('click',startTrain); $('goEasy').addEventListener(
 let au=null;
 function audio(){ if(au){au.x.resume?.();return;} try{
   const x=new (window.AudioContext||window.webkitAudioContext)(), out=x.createGain(); out.gain.value=0; const muf=x.createBiquadFilter(); muf.type='lowpass'; muf.frequency.value=20000; out.connect(muf).connect(x.destination);
-  const lp=x.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600; const mg=x.createGain(), pan=x.createStereoPanner(); lp.connect(mg).connect(pan).connect(out);
-  const os=[0,1,2,3].map(()=>{const o=x.createOscillator(),g=x.createGain();o.type='sawtooth';g.gain.value=0;o.connect(g).connect(lp);o.start();return{o,g};});
+  const lp=x.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2600; const mg=x.createGain(), er=ears(x,out); lp.connect(mg).connect(out);
+  const os=[0,1,2,3].map(()=>{const o=x.createOscillator(),g=x.createGain();o.type='sawtooth';g.gain.value=0;o.connect(g).connect(lp);g.connect(er.in);o.start();return{o,g};});
   const b=x.createBuffer(1,x.sampleRate*2,x.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  au={x,out,muf,os,buf:b,mg,pan}; }catch{ au=null; } }
-function sound(){ if(!au) return; const t=au.x.currentTime,k=drone.c.R>.1?.45:1; au.out.gain.setTargetAtTime(running?S.vol:0,t,.05);
+  au={x,out,muf,os,buf:b,mg,ears:er}; }catch{ au=null; } }
+function sound(){ if(!au) return; const t=au.x.currentTime,k=(drone.c.R>.1?.45:1)*doppler; au.out.gain.setTargetAtTime(running?S.vol:0,t,.05);
   au.os.forEach((s,i)=>{const m=drone.mot[i]; s.o.frequency.setTargetAtTime((50+1600*m+i*7)*k,t,.045); s.g.gain.setTargetAtTime(.012+.075*m*m,t,.05);}); } // плавно: дрожь тяги не должна трещать
 
 function noiseBurst(vol,freq,len,delay){ if(!au||!S.vol) return; const x=au.x,t=x.currentTime+delay,n=x.createBufferSource(),f=x.createBiquadFilter(),g=x.createGain(); n.buffer=au.buf; f.type='lowpass'; f.frequency.setValueAtTime(freq,t); f.frequency.exponentialRampToValueAtTime(60,t+len); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+len); n.connect(f).connect(g).connect(au.out); n.start(t,Math.random()); n.stop(t+len); }
-// в бою за пехоту дрон слышно с той стороны, где он летит
-function hearing(){ if(!au) return; const t=au.x.currentTime; if(play!=='inf'||!running){ au.mg.gain.setTargetAtTime(1,t,.05); au.pan.pan.setTargetAtTime(0,t,.05); return; }
-  const e=B.eye(B.sol[me]), x=drone.p[0]-e[0], z=drone.p[2]-e[2], L=dist(e,drone.p), a=wrap(Math.atan2(-x,-z)-look.y); au.mg.gain.setTargetAtTime(B.alive?Math.min(1.4,13/(L+4)):0,t,.05); au.pan.pan.setTargetAtTime(-Math.sin(a)*.9,t,.05); }
+// в бою за пехоту дрон слышно с той стороны, где он летит. Звук проходит через модель головы (HRTF): уши слышат его с разной
+// громкостью, задержкой и тембром. Модель усреднённая, перед и зад в ней легко спутать, поэтому разницу усиливаем сами:
+// спереди звук звонче (4 кГц), сзади заметно глуше, сверху добавляется верх (8 кГц). Шума нет, только моторы
+function ears(x,out){ const f=(type,freq,Q=1)=>{ const q=x.createBiquadFilter(); q.type=type; q.frequency.value=freq; q.Q.value=Q; return q; }, r={in:x.createGain(),front:f('peaking',4000,.9),back:f('peaking',900,.9),dull:f('highshelf',2200),top:f('peaking',8000,1.1),air:f('lowpass',14000,.5),vol:x.createGain(),head:x.createPanner(),side:x.createStereoPanner(),lim:x.createWaveShaper()};
+  r.lim.curve=Float32Array.from({length:2049},(_,i)=>Math.tanh((i/1024-1)*5)*.95); // у самого уха громко, но без хрипа
+  r.vol.gain.value=0; r.head.panningModel='HRTF'; r.head.rolloffFactor=0; r.head.positionZ.value=-2;
+  r.in.connect(r.front).connect(r.back).connect(r.dull).connect(r.top).connect(r.air).connect(r.vol).connect(r.lim).connect(r.head).connect(r.side).connect(out); return r; }
+let doppler=1;
+function hearing(){ if(!au) return; const t=au.x.currentTime, r=au.ears, to=(p,v,s=.035)=>p.setTargetAtTime(v,t,s);
+  if(play!=='inf'||!running||!B.alive){ to(au.mg.gain,play==='inf'?0:1,.05); to(r.vol.gain,0,.05); doppler=1; return; }
+  const e=B.eye(B.sol[me]), d=[0,1,2].map(i=>drone.p[i]-e[i]), L=Math.max(.5,Math.hypot(...d)), cy=Math.cos(look.y), sy=Math.sin(look.y), cp=Math.cos(look.p), sp=Math.sin(look.p);
+  const R=(d[0]*cy-d[2]*sy)/L, f0=(-d[0]*sy-d[2]*cy)/L, F=f0*cp+d[1]/L*sp, U=d[1]/L*cp-f0*sp, back=Math.max(0,-F); // вправо, вперёд, вверх относительно взгляда
+  to(au.mg.gain,0,.05); to(r.vol.gain,Math.min(5,(75/(L+5))**.9)/5); // дальше тише, но до сотни метров слышно
+  to(r.head.positionX,R*2); to(r.head.positionY,U*2); to(r.head.positionZ,-F*2); to(r.side.pan,R*.8);
+  to(r.front.gain,7*Math.max(0,F)); to(r.back.gain,5*back); to(r.dull.gain,-16*back); to(r.top.gain,9*Math.max(0,U)); to(r.air.frequency,clamp(15000-85*L,5000,15000));
+  doppler=343/(343+clamp(1.5*(drone.v[0]*d[0]+drone.v[1]*d[1]+drone.v[2]*d[2])/L,-90,90)); } // летит к тебе: тон выше, от тебя: ниже
 const click=()=>noiseBurst(.5,3000,.06,0), bang=L=>noiseBurst(Math.min(3,60/(L+10)),1400,1.3,L/343); // звук доходит с опозданием
 
 // ---------- метка поверх картинки с учётом широкого объектива; side: показывать стрелку, если цель за краем экрана ----------
@@ -1672,7 +1790,7 @@ function osd(){
 // ---------- бой: картинка и нажатия. Правила живут в блоке game, здесь их нет ----------
 let me=0, trig=false, nextT=null, overT=0, diedT=0, hurtA=0, hmA=0;
 const NAMES={racer:'лёгкий',heavy:'тяжёлый',bomber:'со сбросом'};
-const FT={inf:[['Дрон прилетит через пару секунд. Красная стрелка у прицела показывает, откуда жужжит.',()=>tipT>7],
+const FT={inf:[['Слушай, откуда жужжит дрон: спереди звук звонче, сзади глуше. Лучше всего в наушниках.',()=>tipT>7],
   ['Дробовик бьёт до 25 м, сеть до 20. Пулемёт достаёт дальше, но с рук его сильно уводит.',()=>tipT>8],
   ['За пулемёт: подойди вплотную к краю траншеи и нажми X, он встанет на сошки. Высоко задрать ствол с них нельзя.',()=>tipT>8],
   ['Дрон пикирует? Стреляй до последнего, потом жми C. Раненые лечатся под большими навесами сзади.',()=>tipT>8],['Клавиши 1, 2, 3 меняют бойца.',()=>false]],
@@ -1846,14 +1964,13 @@ function fp(o,s,t){ const i=men.indexOf(o), f=F[i], q=VM[i], g=o.g1, w=WEAPONS[i
   reach(o.A,1,pC.copy(SHO[1]).add(pD.set(.05,-.10,.16).multiplyScalar(z)),HOLD[i][1],g.matrix,0,pC2.set(.7,-1,.1)); reach(o.A,-1,SHO[-1],L,g.matrix,0,pD2.set(-.7,-1,.1)); }
 const pQ=new THREE.Quaternion().setFromAxisAngle(V3(1,0,0),-Math.PI/2), pC2=V3(), pD2=V3();
 const tr=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true})); for(const n of ['position','color']) tr.geometry.setAttribute(n,new THREE.BufferAttribute(new Float32Array(400*6),3)); tr.frustumCulled=false; tr.visible=false; scene.add(tr);
-const led=new THREE.Sprite(new THREE.SpriteMaterial({map:smokeT,color:0xff2a1a,sizeAttenuation:false,transparent:true,depthWrite:false,fog:false})); led.visible=false; scene.add(led);
 const wrapNet=new THREE.Mesh(new THREE.IcosahedronGeometry(.3,1),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); wrapNet.visible=false; scene.add(wrapNet);
 const flying=new Map(); // сети и гранаты по номеру
 function hudMode(){ const inf=play==='inf'; $('sticks').hidden=$('hrz').hidden=inf; $('osd').classList.toggle('fly',!inf); $('cross').hidden=inf; $('ret').hidden=!inf; $('spd').hidden=$('alt').hidden=false; $('hear').hidden=$('mk').hidden=true; $('bt').textContent=''; $('hit').textContent=''; $('warn').textContent=''; $('hurt').style.opacity=$('hm').style.opacity=0; tipI=0; tipT=0; }
 function startBattle(side,net,map){ endTrain(); endBattle(); if(!net&&NET.on) return; useMap(map); const mission=map==='mission'; play=side; third=down=false; setLens(0); bipod=null; for(const b of bombs) scene.remove(b.mesh); bombs.length=0;
   B=net&&!NET.host?new Mirror(drone,{boxes,wind:net.wind},net.slot):new Battle(drone,{boxes,mission,wind:+S.wind,diffInf:side==='drone'&&!net?S.diff:'normal',diffDrone:side==='inf'&&!net?S.diff:'normal'}); me=net&&side==='inf'?net.slot:net?0:WEAPONS[S.role]?+S.role:0; look.y=mission?(side==='inf'?[0,2.16,-2.32][me]:-Math.PI/2):Math.PI; look.p=mission?0:.2; overT=0; diedT=0; nextT=null; ms.x=ms.y=acc.r=acc.p=0; realGas=.4;
   men.forEach(o=>{o.dead=null;o.last=null;o.g.rotation.set(0,0,0);o.g.visible=true;}); hudMode(); go(); }
-function endBattle(){ B=null; clearShots(); hush(); useMap('trench'); if(guide) guide.visible=false; for(const q of FLARE) q.s.visible=false; $('way').hidden=$('goal').hidden=$('act').hidden=$('mk2').hidden=true; men.forEach(o=>{o.g.visible=o.gun.visible=false;}); for(const m of flying.values()) scene.remove(m); flying.clear(); tr.visible=led.visible=wrapNet.visible=ring.visible=false; drone.cut=false; $('resume').hidden=true; $('vox').textContent=''; }
+function endBattle(){ B=null; clearShots(); hush(); useMap('trench'); if(guide) guide.visible=false; for(const q of FLARE) q.s.visible=false; $('way').hidden=$('goal').hidden=$('act').hidden=$('mk2').hidden=true; men.forEach(o=>{o.g.visible=o.gun.visible=false;}); for(const m of flying.values()) scene.remove(m); flying.clear(); tr.visible=wrapNet.visible=ring.visible=false; drone.cut=false; $('resume').hidden=true; $('vox').textContent=''; }
 $('goInf').addEventListener('click',()=>startBattle('inf')); $('goDrone').addEventListener('click',()=>startBattle('drone'));
 $('msInf').addEventListener('click',()=>startBattle('inf',null,'mission')); $('msDrone').addEventListener('click',()=>startBattle('drone',null,'mission'));
 let bipod=null; // пулемёт на сошках: направление, в котором их поставили. X ставит и снимает, шаг или приседание снимают
@@ -1911,7 +2028,7 @@ function pin(id,p,text){ if(play!=='inf'){ mark(p,()=>text,0,true); return; } co
   m.style.left=off?(x0<0?6:94)+'%':50+v.x*50+'%'; m.style.top=off?(id==='mk'?'58%':'62%'):clamp(50-v.y*50,14,80)+'%'; m.textContent=off?(x0<0?'◀ '+text:text+' ▶'):text; }
 const mmss=t=>{ t=Math.max(0,Math.ceil(t)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); }, ACTS=['','поднять бойца','вызвать эвакуацию','взять раненого','положить раненого','сесть в машину','подняться'], DOES=['','Поднимаешь бойца','Вызываешь эвакуацию','Берёшь раненого','Кладёшь раненого','Садишься','Поднимаешься'];
 function missionHud(N){
-  const M=N.ms, inf=play==='inf', s=N.sol[me], put=(id,h)=>{const e=$(id); if(e.innerHTML!==h) e.innerHTML=h;}, W=M.w, gy=(x,z)=>LAND.h(x,z), E=[MISSION.evac[0],gy(MISSION.evac[0],M.z)+2.6,M.z]; let g='', p=null, n='';
+  const M=N.ms, inf=play==='inf', s=N.sol[me], put=(id,h)=>{const e=$(id); if(e.innerHTML!==h) e.innerHTML=h;}, W=M.w, gy=(x,z)=>LAND.h(x,z), at=LANE.at(M.z), E=[at[0],gy(at[0],at[1])+2.6,at[1]]; let g='', p=null, n='';
   if(M.stage===0) g=inf?'Едем за раненым':'Пехота едет в БМП за раненым. Лети к дороге';
   if(M.stage===1){ g=inf?(s.ride===1?'':s.ride===3?(s.act===6?'Вставай!':''):'Беги к зелёному дыму, в посадку. Воронки и тюки прикроют'):'Пехота бежит через поле. Лови на открытом месте'; p=inf?[ENTRY[0],gy(...ENTRY)+2,ENTRY[1]]:[0,gy(0,0)+2,0]; n=inf?'посадка':'БМП'; }
   if(M.stage===2){ g=inf?'Иди по посадке к раненому':'Пехота в посадке. Заходи сбоку, под ветками'; p=[W[0],W[1]+2,W[2]]; n='раненый'; }
@@ -1942,18 +2059,17 @@ function fightHud(N,dt){
   put('spd',`${Math.ceil(s.hp)}<small>здоровье</small>`); put('alt',`${s.ammo}/${w.mag}<small>${s.rl>0?'перезарядка':'патроны'}${w.bipod?(s.bip>=1?'<br>на сошках':s.bip>0?'<br>ставлю сошки':canRest(s.p,look.y)?'<br>X: сошки':''):''}</small>`);
   const near=N.bombs.some(b=>Math.hypot(b.p[0]-s.p[0],b.p[2]-s.p[2])<8); $('warn').textContent=near?'ГРАНАТА СВЕРХУ!':inDugout(s.p[0],s.p[2])&&s.hp<100&&s.hp>0&&!s.down?'лечишься':'';
   const sp=spreadOf(w,s)*1.7, px=Math.max(10,Math.tan(sp*RAD)/Math.tan(eye.fov*RAD/2)*innerHeight), R=$('ret'); R.style.width=R.style.height=px+'px';
-  const e=[s.p[0],s.p[1]+s.h,s.p[2]], L=dist(e,D.p), a=wrap(Math.atan2(-(D.p[0]-e[0]),-(D.p[2]-e[2]))-look.y), h=$('hear'); h.hidden=!D.alive||s.ride===1||s.ride===3||L>95||Math.abs(a)<.35; if(!h.hidden){ h.style.transform=`rotate(${-a}rad)`; h.style.opacity=clamp(1.25-L/95,.25,1); } }
+  const e=[s.p[0],s.p[1]+s.h,s.p[2]], L=dist(e,D.p), a=wrap(Math.atan2(-(D.p[0]-e[0]),-(D.p[2]-e[2]))-look.y), h=$('hear'); h.hidden=!S.arrow||!D.alive||s.ride===1||s.ride===3||L>95||Math.abs(a)<.35; if(!h.hidden){ h.style.transform=`rotate(${-a}rad)`; h.style.opacity=clamp(1.25-L/95,.25,1); } }
 function drawBattle(t){ if(!B||!B.snapshot()) return; const N=B.snapshot(), inf=play==='inf'&&running; if(N.ms) drawMission(N.ms,t);
   N.sol.forEach((s,i)=>{ const o=men[i]; o.kick*=.8;
     if(o.dead){ const p=o.g.position, d=o.dead, h=1/60; if(running){ d.v[1]-=G*h; const nx=p.x+d.v[0]*h,nz=p.z+d.v[2]*h, y=p.y+d.v[1]*h, fl=groundAt(nx,nz)+.2; if(y<fl){ p.y=Math.max(fl,p.y>fl-.1?fl:p.y); d.v=[d.v[0]*.6,-d.v[1]*.3,d.v[2]*.6]; d.w=d.w.map(x=>x*.5); } else p.y=y; p.x=nx; p.z=nz; o.g.rotation.x+=d.w[0]*h; o.g.rotation.y+=d.w[1]*h; o.g.rotation.z+=d.w[2]*h; } o.g.visible=true; o.gun.visible=false; return; }
-    const own=inf&&i===me; o.g.visible=!own&&!(inf&&Math.hypot(s.p[0]-N.sol[me].p[0],s.p[2]-N.sol[me].p[2])<.75); o.g.position.set(...s.p); if(s.ride===3) thrownMan(o,s,N.ms,t); else { o.g.rotation.set(s.down?-1.45:0,s.yaw,0); if(s.down) o.g.position.y+=.16; if(s.ride===1) seated(o,s); poseMan(o,s,t); } for(const b of o.bipods) b.rotation.x=1.52*(1-s.bip),b.children.forEach((l,j)=>l.rotation.z=(j?.36:-.36)*s.bip); o.gun.visible=own&&!s.down&&s.ride!==1&&s.ride!==3&&!s.carry&&!(s.act&&s.prog>0); if(own) fp(o,s,t); });
-  if(inf){ zoom+=((zoomOn?1:0)-zoom)*.25; const s=N.sol[me]; jolt.r*=.86; jolt.f*=.80; eye.fov=75-zoom*35+jolt.f*(1-zoom*.6); eye.updateProjectionMatrix(); eye.position.set(s.p[0],s.p[1]+(s.hp>0?s.h:.4),s.p[2]); eye.rotation.set(look.p,look.y,s.hp<=0?1.2:s.down?.35:jolt.r*(1-zoom*.5),'YXZ'); if(s.ride===1) rideEye(s,N.ms,t); if(s.ride===3) thrownEye(s,N.ms); eye.updateMatrixWorld(); }
+    const own=inf&&i===me; o.g.visible=!own&&!(inf&&Math.hypot(s.p[0]-N.sol[me].p[0],s.p[2]-N.sol[me].p[2])<.75); o.g.position.set(...s.p); if(s.ride===3) thrownMan(o,s,N.ms,t); else { o.g.rotation.set(s.down?-1.45:0,s.yaw,0); if(s.down) o.g.position.y+=.16; if(s.ride===1) seated(o,s); if(s.ride===2){ o.g.position.copy(inVan(SEATS[2][s.i],0)); o.g.quaternion.setFromEuler(new THREE.Euler(van.rotation.x*.8,s.yaw,van.rotation.z*.8,'YXZ')); } poseMan(o,s,t); } for(const b of o.bipods) b.rotation.x=1.52*(1-s.bip),b.children.forEach((l,j)=>l.rotation.z=(j?.36:-.36)*s.bip); o.gun.visible=own&&!s.down&&s.ride!==1&&s.ride!==3&&!s.carry&&!(s.act&&s.prog>0); if(own) fp(o,s,t); });
+  if(inf){ zoom+=((zoomOn?1:0)-zoom)*.25; const s=N.sol[me]; jolt.r*=.86; jolt.f*=.80; eye.fov=75-zoom*35+jolt.f*(1-zoom*.6); eye.updateProjectionMatrix(); eye.position.set(s.p[0],s.p[1]+(s.hp>0?s.h:.4),s.p[2]); eye.rotation.set(look.p,look.y,s.hp<=0?1.2:s.down?.35:jolt.r*(1-zoom*.5),'YXZ'); if(s.ride===1) rideEye(s,N.ms,t); if(s.ride===2) eye.position.copy(inVan(SEATS[2][s.i],s.h)); if(s.ride===3) thrownEye(s,N.ms); eye.updateMatrixWorld(); }
   if(N.ms) opening(N,inf);
   bullets(N,t,inf);
   const seen=new Set(); for(const b of N.nets){ seen.add(b.id); let m=flying.get(b.id); if(!m){ m=new THREE.Mesh(new THREE.PlaneGeometry(1.8,1.8,7,7),new THREE.MeshBasicMaterial({color:0xffffff,wireframe:true})); scene.add(m); flying.set(b.id,m); } m.position.set(...b.p); m.scale.setScalar(b.r); m.lookAt(b.p[0]+b.v[0],b.p[1]+b.v[1],b.p[2]+b.v[2]); }
   for(const b of N.bombs){ seen.add(b.id); let m=flying.get(b.id); if(!m){ m=grenade(); scene.add(m); flying.set(b.id,m); } m.position.set(...b.p); }
   for(const [id,m] of flying) if(!seen.has(id)){ scene.remove(m); flying.delete(id); }
-  led.visible=inf&&N.drone.alive&&Math.sin(t*.02)>-.6; led.position.set(...N.drone.p); led.scale.setScalar(.014);
   wrapNet.visible=N.drone.netted&&!N.drone.gone; wrapNet.position.set(...N.drone.p); wrapNet.scale.setScalar(drone.c.a/.08*.7); }
 
 // ---------- СЕТЬ: комнаты, лобби, голос. Хозяин комнаты ведёт бой у себя, гости шлют нажатия ----------

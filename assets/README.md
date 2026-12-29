@@ -7,6 +7,7 @@
 - shotgun.glb, net.glb: дробовик и сеткомёт созданы в Magnific, доработаны blender/magnific.py.
 - mg.glb, bmp.glb, van.glb: пулемёт, гусеничная БМП с салоном и буханка целиком сделаны в Blender (blender/mg.py, bmp.py, van.py).
 - props.glb: тюк, навес, дом, столб, blender/props.py, часть фактур с polyhaven.com (CC0).
-- trees.glb, pine: деревья и хвоя, blender/trees.py.
+- trees.glb, pine: деревья, голые и перебитые стволы, ветки и хвоя, blender/trees.py.
+- line.glb: блиндаж, перекрытие щели, мешки и ящики, blender/line.py, доски с polyhaven.com (CC0).
 - road_c/n: worn_asphalt с polyhaven.com, CC0.
 - sfx: настоящие записи оружия из Free Firearm Sound Library (Ben Jaszczak, лицензия CC0, копия github.com/buddingmonkey/FreeFirearmsSFXLibrary), нарезает tools/sounds.py.
